@@ -17,7 +17,6 @@ PluginComponent {
     }
 
     // Calendar week labels: Monday to Sunday (fixed order)
-    property int refreshEpoch: 0
     readonly property var dayLabelsByLanguage: ({
         en: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
         fr: ["Lu", "Ma", "Me", "Je", "Ve", "Sa", "Di"],
@@ -37,7 +36,6 @@ PluginComponent {
     // ok | missing | not_logged_in | no_quota | stale ("" until first script run)
     property string authState: ""
     property int remainingCredits: -1
-    property string primaryGroup: ""
     property real fiveHourUtil: 0
     property string fiveHourReset: ""
     property real weeklyUtil: 0
@@ -65,7 +63,6 @@ PluginComponent {
 
     // Chart hover state
     property int hoveredDay: -1
-    property bool isLoading: true
     property real countdownNow: Date.now()
 
     readonly property bool authOk: authState === "" || authState === "ok"
@@ -163,7 +160,7 @@ PluginComponent {
     }
 
     // Script path via PluginService
-    property string scriptPath: PluginService.pluginDirectory + "/antigravityMonitor/get-antigravity-usage"
+    property string scriptPath: (PluginService.getPluginPath("antigravityMonitor") || (PluginService.pluginDirectory + "/antigravityMonitor")) + "/get-antigravity-usage"
 
     popoutWidth: 380
     popoutHeight: 740
@@ -361,9 +358,6 @@ PluginComponent {
             if (isNaN(remainingCredits))
                 remainingCredits = -1;
             break;
-        case "PRIMARY_GROUP":
-            primaryGroup = val;
-            break;
         case "FIVE_HOUR_UTIL":
             fiveHourUtil = parseFloat(val) || 0;
             break;
@@ -472,10 +466,6 @@ PluginComponent {
         }
 
         onExited: (exitCode, exitStatus) => {
-            if (exitCode === 0) {
-                root.isLoading = false;
-                root.refreshEpoch++;
-            }
             if (root.agyPathRefreshPending) {
                 root.agyPathRefreshPending = false;
                 Qt.callLater(function () {
@@ -688,8 +678,8 @@ PluginComponent {
 
                         Canvas {
                             id: fiveHourRing
-                            width: 100
-                            height: 100
+                            width: Theme.iconSizeLarge * 3
+                            height: width
                             anchors.verticalCenter: parent.verticalCenter
                             renderStrategy: Canvas.Cooperative
 
@@ -701,7 +691,7 @@ PluginComponent {
                             onPaint: {
                                 var ctx = getContext("2d");
                                 ctx.reset();
-                                var cx = width / 2, cy = height / 2, r = 38, lw = 8;
+                                var cx = width / 2, cy = height / 2, r = width * 0.38, lw = width * 0.08;
 
                                 ctx.beginPath();
                                 ctx.arc(cx, cy, r, 0, 2 * Math.PI);
@@ -791,8 +781,8 @@ PluginComponent {
 
                         Canvas {
                             id: weeklySmallRing
-                            width: 72
-                            height: 72
+                            width: Theme.iconSize * 3
+                            height: width
                             anchors.verticalCenter: parent.verticalCenter
                             renderStrategy: Canvas.Cooperative
 
@@ -804,7 +794,7 @@ PluginComponent {
                             onPaint: {
                                 var ctx = getContext("2d");
                                 ctx.reset();
-                                var cx = width / 2, cy = height / 2, r = 28, lw = 6;
+                                var cx = width / 2, cy = height / 2, r = width * 0.39, lw = width * 0.083;
 
                                 ctx.beginPath();
                                 ctx.arc(cx, cy, r, 0, 2 * Math.PI);
@@ -1009,7 +999,7 @@ PluginComponent {
 
                         Item {
                             width: parent.width
-                            height: 70
+                            height: Theme.fontSizeSmall * 6
 
                             Row {
                                 id: chartRow
