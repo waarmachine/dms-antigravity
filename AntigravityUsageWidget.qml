@@ -864,6 +864,127 @@ PluginComponent {
                     }
                 }
 
+                // --- Daily Credits Spent / Daily Quota Burn bar chart card ---
+                StyledRect {
+                    width: parent.width
+                    height: dailyCol.implicitHeight + Theme.spacingM * 2
+                    color: Theme.surfaceContainerHigh
+                    visible: root.authOk || root.maxDailyCredits > 0 || root.maxDailyBurn > 0
+
+                    Column {
+                        id: dailyCol
+                        anchors.fill: parent
+                        anchors.margins: Theme.spacingM
+                        spacing: Theme.spacingS
+
+                        StyledText {
+                            text: root.chartShowsCredits ? root.tr("Daily Credits Spent") : root.tr("Daily Quota Burn")
+                            font.pixelSize: Theme.fontSizeMedium
+                            font.weight: Font.Medium
+                            color: Theme.surfaceText
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: Theme.fontSizeSmall * 6
+
+                            Row {
+                                id: chartRow
+                                anchors.fill: parent
+                                spacing: Theme.spacingXS
+
+                                Repeater {
+                                    model: 7
+                                    delegate: Column {
+                                        width: (chartRow.width - 6 * Theme.spacingXS) / 7
+                                        height: chartRow.height
+                                        spacing: Theme.spacingXXS
+
+                                        Item {
+                                            width: parent.width
+                                            height: parent.height - dayLabel.height - Theme.spacingXXS
+
+                                            Rectangle {
+                                                anchors.bottom: parent.bottom
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                width: Math.max(parent.width - Theme.spacingXS, Theme.spacingXS)
+                                                property real dayVal: root.chartShowsCredits
+                                                    ? (root.dailyCreditsSpent[index] || 0)
+                                                    : (root.currentGroupDailyBurn[index] || 0)
+                                                property real dayMax: root.chartShowsCredits
+                                                    ? (root.maxDailyCredits || 1)
+                                                    : (root.maxDailyBurn || 1)
+                                                height: dayVal > 0 ? Math.max(dayVal / dayMax * parent.height, 3) : 0
+                                                radius: Math.min(width / 2, Theme.cornerRadiusSmall)
+                                                color: index === root.todayIndex ? Theme.primary : Theme.surfaceVariant
+                                                opacity: root.hoveredDay >= 0 && index !== root.hoveredDay ? 0.4 : 1.0
+
+                                                Behavior on opacity {
+                                                    NumberAnimation {
+                                                        duration: 120
+                                                    }
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: (root.dailyCreditsSpent[index] || 0) > 0 || (root.currentGroupDailyBurn[index] || 0) > 0
+                                                onEntered: root.hoveredDay = index
+                                                onExited: root.hoveredDay = -1
+                                            }
+                                        }
+
+                                        StyledText {
+                                            id: dayLabel
+                                            text: root.dayLabels[index]
+                                            font.pixelSize: Theme.fontSizeSmall
+                                            color: index === root.hoveredDay || index === root.todayIndex ? Theme.primary : Theme.surfaceVariantText
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Tooltip on hover
+                    Rectangle {
+                        id: chartTooltip
+                        visible: root.hoveredDay >= 0 && ((root.dailyCreditsSpent[root.hoveredDay] || 0) > 0 || (root.currentGroupDailyBurn[root.hoveredDay] || 0) > 0)
+                        z: 10
+
+                        x: {
+                            var colW = (chartRow.width - 6 * Theme.spacingXS) / 7;
+                            var cx = root.hoveredDay * (colW + Theme.spacingXS) + colW / 2 - width / 2;
+                            var chartX = chartRow.mapToItem(chartTooltip.parent, 0, 0).x;
+                            var raw = chartX + cx;
+                            return Math.max(Theme.spacingM, Math.min(raw, parent.width - width - Theme.spacingM));
+                        }
+                        y: {
+                            var chartY = chartRow.mapToItem(chartTooltip.parent, 0, 0).y;
+                            return chartY - height - Theme.spacingXXS;
+                        }
+
+                        width: tooltipCol.width + Theme.spacingS * 2
+                        height: tooltipCol.height + Theme.spacingXS * 2
+                        radius: Theme.cornerRadiusSmall
+                        color: Theme.surfaceContainer
+
+                        Column {
+                            id: tooltipCol
+                            anchors.centerIn: parent
+                            spacing: 1
+
+                            StyledText {
+                                text: {
+                                    if (root.hoveredDay < 0)
+                                        return "";
+                                    var c = root.dailyCreditsSpent[root.hoveredDay] || 0;
+                                    var b = root.currentGroupDailyBurn[root.hoveredDay] || 0;
+                                    if (root.chartShowsCredits && c > 0)
+                                        return root.formatCount(c) + " " + root.tr("credits");
+                                    if (b > 0)
                                         return "+" + b.toFixed(1).replace(/\.0$/, "") + "% " + root.tr("weekly");
                                     return "";
                                 }
