@@ -47,19 +47,14 @@ PluginComponent {
     property var groups: []
     property string selectedGroupId: ""
 
-    // Local CLI + IDE activity stats (from conversation_summaries.db)
-    property bool hasLocalStats: false
-    property int todaySessions: 0
-    property real todaySteps: 0
-    property int weekSessions: 0
-    property real weekSteps: 0
-    property int monthSessions: 0
-    property real monthSteps: 0
-    property int alltimeSessions: 0
-    property real alltimeSteps: 0
-    property string firstSession: ""
-    property var dailySteps: [0, 0, 0, 0, 0, 0, 0]
-    property var dailySessions: [0, 0, 0, 0, 0, 0, 0]
+    // Account-wide (local + cloud) AI credits spend & daily quota burn history
+    property int todayCreditsSpent: 0
+    property int weekCreditsSpent: 0
+    property int monthCreditsSpent: 0
+    property int alltimeCreditsSpent: 0
+    property string firstTracked: ""
+    property var dailyCreditsSpent: [0, 0, 0, 0, 0, 0, 0]
+    property var dailyBurnByGroup: ({})
 
     // Chart hover state
     property int hoveredDay: -1
@@ -141,7 +136,17 @@ PluginComponent {
         return dow === 0 ? 6 : dow - 1;
     }
 
-    property real maxDailySteps: Math.max.apply(null, dailySteps) || 0
+    property var currentGroupDailyBurn: {
+        void (currentGroup);
+        void (dailyBurnByGroup);
+        var gid = currentGroup ? currentGroup.id : "";
+        if (gid && dailyBurnByGroup && Array.isArray(dailyBurnByGroup[gid]) && dailyBurnByGroup[gid].length === 7)
+            return dailyBurnByGroup[gid];
+        return [0, 0, 0, 0, 0, 0, 0];
+    }
+    property real maxDailyCredits: Math.max.apply(null, dailyCreditsSpent) || 0
+    property real maxDailyBurn: Math.max.apply(null, currentGroupDailyBurn) || 0
+    property bool chartShowsCredits: maxDailyCredits > 0
 
     Timer {
         interval: 60000
@@ -393,49 +398,36 @@ PluginComponent {
                 // Keep previous groups on malformed JSON
             }
             break;
-        case "HAS_LOCAL_STATS":
-            hasLocalStats = (val === "true");
+        case "TODAY_CREDITS_SPENT":
+            todayCreditsSpent = parseInt(val, 10) || 0;
             break;
-        case "TODAY_SESSIONS":
-            todaySessions = parseInt(val, 10) || 0;
+        case "WEEK_CREDITS_SPENT":
+            weekCreditsSpent = parseInt(val, 10) || 0;
             break;
-        case "TODAY_STEPS":
-            todaySteps = parseFloat(val) || 0;
+        case "MONTH_CREDITS_SPENT":
+            monthCreditsSpent = parseInt(val, 10) || 0;
             break;
-        case "WEEK_SESSIONS":
-            weekSessions = parseInt(val, 10) || 0;
+        case "ALLTIME_CREDITS_SPENT":
+            alltimeCreditsSpent = parseInt(val, 10) || 0;
             break;
-        case "WEEK_STEPS":
-            weekSteps = parseFloat(val) || 0;
+        case "FIRST_TRACKED":
+            firstTracked = val;
             break;
-        case "MONTH_SESSIONS":
-            monthSessions = parseInt(val, 10) || 0;
+        case "DAILY_CREDITS_SPENT":
+            var cparts = val.split(",");
+            var carr = [];
+            for (var ci = 0; ci < 7; ci++)
+                carr.push(ci < cparts.length ? (parseInt(cparts[ci], 10) || 0) : 0);
+            dailyCreditsSpent = carr;
             break;
-        case "MONTH_STEPS":
-            monthSteps = parseFloat(val) || 0;
-            break;
-        case "ALLTIME_SESSIONS":
-            alltimeSessions = parseInt(val, 10) || 0;
-            break;
-        case "ALLTIME_STEPS":
-            alltimeSteps = parseFloat(val) || 0;
-            break;
-        case "FIRST_SESSION":
-            firstSession = val;
-            break;
-        case "DAILY_STEPS":
-            var sparts = val.split(",");
-            var sarr = [];
-            for (var si = 0; si < 7; si++)
-                sarr.push(si < sparts.length ? (parseFloat(sparts[si]) || 0) : 0);
-            dailySteps = sarr;
-            break;
-        case "DAILY_SESSIONS":
-            var separts = val.split(",");
-            var searr = [];
-            for (var sei = 0; sei < 7; sei++)
-                searr.push(sei < separts.length ? (parseInt(separts[sei], 10) || 0) : 0);
-            dailySessions = searr;
+        case "DAILY_BURN_JSON":
+            try {
+                var bparsed = JSON.parse(val);
+                if (bparsed && typeof bparsed === "object" && !Array.isArray(bparsed))
+                    dailyBurnByGroup = bparsed;
+            } catch (e) {
+                // Keep previous burn history on malformed JSON
+            }
             break;
         }
     }
@@ -848,12 +840,8 @@ PluginComponent {
                             StyledText {
                                 width: parent.width
                                 text: {
-                                    var parts = [];
-                                    if (root.weekSessions > 0)
-                                        parts.push(root.weekSessions + " " + root.tr("sessions"));
-                                    if (root.weekSteps > 0)
-                                        parts.push(root.formatCount(root.weekSteps) + " " + root.tr("steps"));
-                                    return parts.join(" · ");
+                                    var burned = root.currentGroupDailyBurn[root.todayIndex] || 0;
+                                    return burned > 0 ? ("+" + burned.toFixed(1).replace(/\.0$/, "") + "% " + root.tr("today")) : "";
                                 }
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.surfaceVariantText
@@ -876,24 +864,44 @@ PluginComponent {
                     }
                 }
 
-                // --- Activity Summary card (from local CLI/IDE SQLite DBs) ---
+                // --- AI Credits Spend card (account-wide: local + cloud) ---
                 StyledRect {
                     width: parent.width
-                    height: activityCol.implicitHeight + Theme.spacingM * 2
+                    height: creditsCol.implicitHeight + Theme.spacingM * 2
                     color: Theme.surfaceContainerHigh
-                    visible: root.hasLocalStats
+                    visible: root.authOk || root.remainingCredits >= 0 || root.alltimeCreditsSpent > 0
 
                     Column {
-                        id: activityCol
+                        id: creditsCol
                         anchors.fill: parent
                         anchors.margins: Theme.spacingM
                         spacing: Theme.spacingM
 
-                        StyledText {
-                            text: root.tr("Activity")
-                            font.pixelSize: Theme.fontSizeMedium
-                            font.weight: Font.Medium
-                            color: Theme.surfaceText
+                        Item {
+                            width: parent.width
+                            height: creditsTitle.implicitHeight
+
+                            StyledText {
+                                id: creditsTitle
+                                text: root.tr("AI Credits")
+                                font.pixelSize: Theme.fontSizeMedium
+                                font.weight: Font.Medium
+                                color: Theme.surfaceText
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+
+                            StyledText {
+                                text: root.remainingCredits >= 0
+                                    ? (root.formatCount(root.remainingCredits) + " " + root.tr("remaining"))
+                                    : ""
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.weight: Font.Medium
+                                color: root.remainingCredits > 0 ? Theme.primary : Theme.surfaceVariantText
+                                visible: text !== ""
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
 
                         Row {
@@ -910,14 +918,14 @@ PluginComponent {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
                                 StyledText {
-                                    text: root.formatCount(root.todaySteps)
+                                    text: root.formatCount(root.todayCreditsSpent)
                                     font.pixelSize: Theme.fontSizeLarge
                                     font.weight: Font.DemiBold
                                     color: Theme.primary
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
                                 StyledText {
-                                    text: root.todaySessions + " " + root.tr("sessions")
+                                    text: root.tr("spent")
                                     font.pixelSize: Theme.fontSizeSmall
                                     color: Theme.surfaceVariantText
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -935,14 +943,14 @@ PluginComponent {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
                                 StyledText {
-                                    text: root.formatCount(root.weekSteps)
+                                    text: root.formatCount(root.weekCreditsSpent)
                                     font.pixelSize: Theme.fontSizeLarge
                                     font.weight: Font.DemiBold
                                     color: Theme.surfaceText
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
                                 StyledText {
-                                    text: root.weekSessions + " " + root.tr("sessions")
+                                    text: root.tr("spent")
                                     font.pixelSize: Theme.fontSizeSmall
                                     color: Theme.surfaceVariantText
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -960,14 +968,14 @@ PluginComponent {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
                                 StyledText {
-                                    text: root.formatCount(root.monthSteps)
+                                    text: root.formatCount(root.monthCreditsSpent)
                                     font.pixelSize: Theme.fontSizeLarge
                                     font.weight: Font.DemiBold
                                     color: Theme.surfaceText
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
                                 StyledText {
-                                    text: root.monthSessions + " " + root.tr("sessions")
+                                    text: root.tr("spent")
                                     font.pixelSize: Theme.fontSizeSmall
                                     color: Theme.surfaceVariantText
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -977,12 +985,12 @@ PluginComponent {
                     }
                 }
 
-                // --- Daily Activity bar chart card ---
+                // --- Daily Credits Spent / Daily Quota Burn bar chart card ---
                 StyledRect {
                     width: parent.width
                     height: dailyCol.implicitHeight + Theme.spacingM * 2
                     color: Theme.surfaceContainerHigh
-                    visible: root.hasLocalStats
+                    visible: root.authOk || root.maxDailyCredits > 0 || root.maxDailyBurn > 0
 
                     Column {
                         id: dailyCol
@@ -991,7 +999,7 @@ PluginComponent {
                         spacing: Theme.spacingS
 
                         StyledText {
-                            text: root.tr("Daily Activity")
+                            text: root.chartShowsCredits ? root.tr("Daily Credits Spent") : root.tr("Daily Quota Burn")
                             font.pixelSize: Theme.fontSizeMedium
                             font.weight: Font.Medium
                             color: Theme.surfaceText
@@ -1021,8 +1029,12 @@ PluginComponent {
                                                 anchors.bottom: parent.bottom
                                                 anchors.horizontalCenter: parent.horizontalCenter
                                                 width: Math.max(parent.width - Theme.spacingXS, Theme.spacingXS)
-                                                property real dayVal: root.maxDailySteps > 0 ? root.dailySteps[index] : root.dailySessions[index]
-                                                property real dayMax: root.maxDailySteps > 0 ? root.maxDailySteps : (Math.max.apply(null, root.dailySessions) || 1)
+                                                property real dayVal: root.chartShowsCredits
+                                                    ? (root.dailyCreditsSpent[index] || 0)
+                                                    : (root.currentGroupDailyBurn[index] || 0)
+                                                property real dayMax: root.chartShowsCredits
+                                                    ? (root.maxDailyCredits || 1)
+                                                    : (root.maxDailyBurn || 1)
                                                 height: dayVal > 0 ? Math.max(dayVal / dayMax * parent.height, 3) : 0
                                                 radius: Math.min(width / 2, Theme.cornerRadiusSmall)
                                                 color: index === root.todayIndex ? Theme.primary : Theme.surfaceVariant
@@ -1038,7 +1050,7 @@ PluginComponent {
                                             MouseArea {
                                                 anchors.fill: parent
                                                 hoverEnabled: true
-                                                enabled: root.dailySteps[index] > 0 || root.dailySessions[index] > 0
+                                                enabled: (root.dailyCreditsSpent[index] || 0) > 0 || (root.currentGroupDailyBurn[index] || 0) > 0
                                                 onEntered: root.hoveredDay = index
                                                 onExited: root.hoveredDay = -1
                                             }
@@ -1060,7 +1072,7 @@ PluginComponent {
                     // Tooltip on hover
                     Rectangle {
                         id: chartTooltip
-                        visible: root.hoveredDay >= 0 && (root.dailySteps[root.hoveredDay] > 0 || root.dailySessions[root.hoveredDay] > 0)
+                        visible: root.hoveredDay >= 0 && ((root.dailyCreditsSpent[root.hoveredDay] || 0) > 0 || (root.currentGroupDailyBurn[root.hoveredDay] || 0) > 0)
                         z: 10
 
                         x: {
@@ -1086,29 +1098,51 @@ PluginComponent {
                             spacing: 1
 
                             StyledText {
-                                text: root.hoveredDay >= 0 ? root.formatCount(root.dailySteps[root.hoveredDay]) + " " + root.tr("steps") : ""
+                                text: {
+                                    if (root.hoveredDay < 0)
+                                        return "";
+                                    var c = root.dailyCreditsSpent[root.hoveredDay] || 0;
+                                    var b = root.currentGroupDailyBurn[root.hoveredDay] || 0;
+                                    if (root.chartShowsCredits && c > 0)
+                                        return root.formatCount(c) + " " + root.tr("credits");
+                                    if (b > 0)
+                                        return "+" + b.toFixed(1).replace(/\.0$/, "") + "% " + root.tr("weekly");
+                                    return "";
+                                }
                                 font.pixelSize: Theme.fontSizeSmall
                                 font.weight: Font.DemiBold
                                 color: Theme.surfaceText
+                                visible: text !== ""
                                 anchors.horizontalCenter: parent.horizontalCenter
                             }
 
                             StyledText {
-                                text: root.hoveredDay >= 0 ? root.dailySessions[root.hoveredDay] + " " + root.tr("sessions") : ""
+                                text: {
+                                    if (root.hoveredDay < 0)
+                                        return "";
+                                    var c = root.dailyCreditsSpent[root.hoveredDay] || 0;
+                                    var b = root.currentGroupDailyBurn[root.hoveredDay] || 0;
+                                    if (root.chartShowsCredits && b > 0)
+                                        return "+" + b.toFixed(1).replace(/\.0$/, "") + "% " + root.tr("weekly");
+                                    if (!root.chartShowsCredits && c > 0)
+                                        return root.formatCount(c) + " " + root.tr("credits");
+                                    return "";
+                                }
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.surfaceVariantText
+                                visible: text !== ""
                                 anchors.horizontalCenter: parent.horizontalCenter
                             }
                         }
                     }
                 }
 
-                // --- All-time footer card ---
+                // --- All-time credits footer card ---
                 StyledRect {
                     width: parent.width
                     height: allTimeRow.implicitHeight + Theme.spacingM * 2
                     color: Theme.surfaceContainerHigh
-                    visible: root.alltimeSessions > 0 || root.alltimeSteps > 0
+                    visible: root.alltimeCreditsSpent > 0
 
                     Row {
                         id: allTimeRow
@@ -1128,10 +1162,9 @@ PluginComponent {
                             width: Math.max(0, parent.width - allTimeIcon.width - parent.spacing)
                             text: {
                                 var parts = [];
-                                if (root.firstSession && root.firstSession !== "unknown")
-                                    parts.push(root.tr("Since") + " " + root.firstSession);
-                                parts.push(root.alltimeSessions + " " + root.tr("sessions"));
-                                parts.push(root.alltimeSteps.toLocaleString() + " " + root.tr("steps"));
+                                if (root.firstTracked && root.firstTracked !== "unknown")
+                                    parts.push(root.tr("Since") + " " + root.firstTracked);
+                                parts.push(root.alltimeCreditsSpent.toLocaleString() + " " + root.tr("credits") + " " + root.tr("spent"));
                                 return parts.join("  ·  ");
                             }
                             font.pixelSize: Theme.fontSizeSmall

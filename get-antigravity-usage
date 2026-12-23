@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 # get-antigravity-usage: fetch Google Antigravity model quotas, AI credits, and
-# local CLI/IDE conversation activity for the DankMaterialShell (DMS) plugin.
+# account-wide (local + cloud) credit spend & daily quota burn history for DMS.
 #
 # Output format: KEY=VALUE lines parsed by AntigravityUsageWidget.qml.
 #
 # Environment overrides (useful for testing or custom installs):
-#   ANTIGRAVITY_AGY         Path to the `agy` binary
-#   ANTIGRAVITY_GEMINI_DIR  Root holding antigravity/ and antigravity-cli/ (default ~/.gemini)
-#   ANTIGRAVITY_CACHE_FILE  Override cache file path
-#   ANTIGRAVITY_CACHE_TTL   Cache TTL in seconds (default 90)
+#   ANTIGRAVITY_AGY           Path to the `agy` binary
+#   ANTIGRAVITY_CACHE_FILE    Override usage cache file path
+#   ANTIGRAVITY_HISTORY_FILE  Override credits/burn history file path
+#   ANTIGRAVITY_CACHE_TTL     Cache TTL in seconds (default 90)
 #
 # Optional CLI argument:
-#   --agy-path <path>       Custom path to the `agy` binary from plugin settings
-#   --force                 Bypass fresh cache and query `agy` immediately
+#   --agy-path <path>         Custom path to the `agy` binary from plugin settings
+#   --force                   Bypass fresh cache and query `agy` immediately
 
 set -euo pipefail
 
-GEMINI_DIR="${ANTIGRAVITY_GEMINI_DIR:-${HOME}/.gemini}"
 CACHE_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/dms-antigravity"
 USAGE_CACHE="${ANTIGRAVITY_CACHE_FILE:-${CACHE_DIR}/usage-cache.json}"
+HISTORY_FILE="${ANTIGRAVITY_HISTORY_FILE:-${CACHE_DIR}/history.json}"
 USAGE_CACHE_TTL="${ANTIGRAVITY_CACHE_TTL:-90}"
 
 CUSTOM_AGY_PATH=""
@@ -84,193 +84,31 @@ TODAY=$(date +%Y-%m-%d)
 DOW=$(date +%u) # 1=Monday, 7=Sunday
 WEEK_START=$(date -d "$((DOW - 1)) days ago" +%Y-%m-%d)
 MONTH_START=$(date +%Y-%m-01)
+CUTOFF_DATE=$(date -d "400 days ago" +%Y-%m-%d)
+
+WEEK_DATES_JSON="["
+for i in 0 1 2 3 4 5 6; do
+    d=$(date -d "${WEEK_START} + ${i} days" +%Y-%m-%d)
+    [ "$i" -gt 0 ] && WEEK_DATES_JSON="${WEEK_DATES_JSON},"
+    WEEK_DATES_JSON="${WEEK_DATES_JSON}\"${d}\""
+done
+WEEK_DATES_JSON="${WEEK_DATES_JSON}]"
 
 # Defaults
 AUTH_STATE="missing"
 REMAINING_CREDITS=-1
 GROUPS_JSON="[]"
 
-TODAY_SESSIONS=0
-TODAY_STEPS=0
-WEEK_SESSIONS=0
-WEEK_STEPS=0
-MONTH_SESSIONS=0
-MONTH_STEPS=0
-ALLTIME_SESSIONS=0
-ALLTIME_STEPS=0
-FIRST_SESSION="unknown"
-DAILY_STEPS="0,0,0,0,0,0,0"
-DAILY_SESSIONS="0,0,0,0,0,0,0"
-HAS_LOCAL_STATS="false"
-
-# --- Local activity from CLI and IDE SQLite databases ---
-
-# Emit a SQL expression converting column $1 to a local YYYY-MM-DD date.
-# Handles unix seconds/millis (int, real or numeric text), ISO-8601/RFC3339,
-# and Go time.String() ("2006-01-02 15:04:05.999 +0000 UTC").
-sql_local_date() {
-    local c="$1"
-    local num="CAST(${c} AS REAL)"
-    cat <<EOF
-(CASE
-    WHEN ${c} IS NULL THEN NULL
-    WHEN typeof(${c}) IN ('integer','real')
-         OR (typeof(${c}) = 'text' AND trim(${c}) <> '' AND trim(${c}) NOT GLOB '*[^0-9.]*') THEN
-        CASE
-            WHEN ${num} > 1e17 THEN date(${num} / 1e9, 'unixepoch', 'localtime')
-            WHEN ${num} > 1e14 THEN date(${num} / 1e6, 'unixepoch', 'localtime')
-            WHEN ${num} > 1e11 THEN date(${num} / 1e3, 'unixepoch', 'localtime')
-            WHEN ${num} > 1e8  THEN date(${num}, 'unixepoch', 'localtime')
-        END
-    WHEN typeof(${c}) = 'text' THEN
-        coalesce(
-            date(${c}, 'localtime'),
-            date(substr(replace(${c}, 'T', ' '), 1, 19), 'localtime')
-        )
-END)
-EOF
-}
-
-collect_local_activity() {
-    command -v sqlite3 >/dev/null 2>&1 || return 0
-
-    local dbs=()
-    local candidate
-    while IFS= read -r -d '' candidate; do
-        dbs+=("$candidate")
-    done < <(find "$GEMINI_DIR" -maxdepth 2 -name "conversation_summaries.db" -type f ! -path "*backup*" -print0 2>/dev/null)
-
-    local day_dates=""
-    local i d
-    for i in 0 1 2 3 4 5 6; do
-        d=$(date -d "${WEEK_START} + ${i} days" +%Y-%m-%d)
-        day_dates="${day_dates:+${day_dates},}${d}"
-    done
-
-    local rows=""
-    local db db_out cols col expr date_exprs steps_expr
-    for db in "${dbs[@]}"; do
-        # Only reference columns that actually exist in this DB's schema
-        cols=$(sqlite3 -cmd ".timeout 2000" "$db" \
-            "SELECT name FROM pragma_table_info('conversation_summaries');" 2>/dev/null || true)
-        printf '%s\n' "$cols" | grep -qx "conversation_id" || continue
-
-        date_exprs=""
-        for col in last_modified_time last_user_input_time created_time create_time updated_time; do
-            printf '%s\n' "$cols" | grep -qx "$col" || continue
-            expr=$(sql_local_date "$col")
-            date_exprs="${date_exprs:+${date_exprs}, }coalesce(${expr}, '0000-00-00')"
-        done
-        [ -n "$date_exprs" ] || continue
-        # Scalar max() returns NULL if any arg is NULL, hence the coalesce sentinel
-        date_exprs="nullif(max(${date_exprs}, '0000-00-00'), '0000-00-00')"
-        steps_expr="0"
-        printf '%s\n' "$cols" | grep -qx "step_count" && steps_expr="coalesce(step_count, 0)"
-
-        db_out=$(sqlite3 -cmd ".timeout 2000" -separator $'\t' "$db" "
-            SELECT conversation_id, d, s FROM (
-                SELECT conversation_id,
-                       ${date_exprs} AS d,
-                       ${steps_expr} AS s
-                FROM conversation_summaries
-            ) WHERE d IS NOT NULL;
-        " 2>/dev/null || true)
-        if [ -n "$db_out" ]; then
-            HAS_LOCAL_STATS="true"
-            rows="${rows:+${rows}$'\n'}${db_out}"
-        fi
-    done
-
-    # Fallback / supplement: per-conversation DB files. Their mtime reflects the
-    # last activity even when the summaries index lags behind.
-    local conv_out
-    conv_out=$(find "$GEMINI_DIR" -maxdepth 3 -path "*/conversations/*.db" -type f \
-        ! -path "*backup*" -printf '%f\t%TY-%Tm-%Td\t0\n' 2>/dev/null | sed 's/\.db\t/\t/' || true)
-    if [ -n "$conv_out" ]; then
-        HAS_LOCAL_STATS="true"
-        rows="${rows:+${rows}$'\n'}${conv_out}"
-    fi
-
-    [ -n "$rows" ] || return 0
-
-    local parsed
-    parsed=$(printf '%s\n' "$rows" | awk -F'\t' \
-        -v today="$TODAY" \
-        -v week_start="$WEEK_START" \
-        -v month_start="$MONTH_START" \
-        -v day_dates="$day_dates" '
-        BEGIN {
-            split(day_dates, dates, ",")
-            first_date = ""
-        }
-        NF >= 3 && $2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ {
-            cid = ($1 != "" ? $1 : "row:" NR)
-            dt = $2
-            steps = $3 + 0
-            if (!(cid in conv_date) || dt > conv_date[cid]) {
-                conv_date[cid] = dt
-            }
-            if (!(cid in conv_steps) || steps > conv_steps[cid]) {
-                conv_steps[cid] = steps
-            }
-        }
-        END {
-            for (cid in conv_date) {
-                dt = conv_date[cid]
-                steps = conv_steps[cid] + 0
-                day_sess[dt] += 1
-                day_steps[dt] += steps
-                all_sess += 1
-                all_steps += steps
-                if (first_date == "" || dt < first_date) first_date = dt
-                if (dt == today) { today_sess += 1; today_steps += steps }
-                if (dt >= week_start) { week_sess += 1; week_steps += steps }
-                if (dt >= month_start) { month_sess += 1; month_steps += steps }
-            }
-            printf "TODAY_SESSIONS=%d\n", today_sess + 0
-            printf "TODAY_STEPS=%d\n", today_steps + 0
-            printf "WEEK_SESSIONS=%d\n", week_sess + 0
-            printf "WEEK_STEPS=%d\n", week_steps + 0
-            printf "MONTH_SESSIONS=%d\n", month_sess + 0
-            printf "MONTH_STEPS=%d\n", month_steps + 0
-            printf "ALLTIME_SESSIONS=%d\n", all_sess + 0
-            printf "ALLTIME_STEPS=%d\n", all_steps + 0
-            printf "FIRST_SESSION=%s\n", (first_date != "" ? first_date : "unknown")
-            ds = ""; dse = ""
-            for (i = 1; i <= 7; i++) {
-                v_st = (dates[i] in day_steps) ? day_steps[dates[i]] : 0
-                v_se = (dates[i] in day_sess)  ? day_sess[dates[i]]  : 0
-                ds  = ds  (i > 1 ? "," : "") (v_st + 0)
-                dse = dse (i > 1 ? "," : "") (v_se + 0)
-            }
-            printf "DAILY_STEPS=%s\n", ds
-            printf "DAILY_SESSIONS=%s\n", dse
-        }')
-
-    while IFS='=' read -r k v; do
-        case "$k" in
-            TODAY_SESSIONS)   TODAY_SESSIONS="$v" ;;
-            TODAY_STEPS)      TODAY_STEPS="$v" ;;
-            WEEK_SESSIONS)    WEEK_SESSIONS="$v" ;;
-            WEEK_STEPS)       WEEK_STEPS="$v" ;;
-            MONTH_SESSIONS)   MONTH_SESSIONS="$v" ;;
-            MONTH_STEPS)      MONTH_STEPS="$v" ;;
-            ALLTIME_SESSIONS) ALLTIME_SESSIONS="$v" ;;
-            ALLTIME_STEPS)    ALLTIME_STEPS="$v" ;;
-            FIRST_SESSION)    FIRST_SESSION="$v" ;;
-            DAILY_STEPS)      DAILY_STEPS="$v" ;;
-            DAILY_SESSIONS)   DAILY_SESSIONS="$v" ;;
-        esac
-    done <<< "$parsed"
-}
+TODAY_CREDITS_SPENT=0
+WEEK_CREDITS_SPENT=0
+MONTH_CREDITS_SPENT=0
+ALLTIME_CREDITS_SPENT=0
+FIRST_TRACKED="unknown"
+DAILY_CREDITS_SPENT="0,0,0,0,0,0,0"
+DAILY_BURN_JSON="{}"
 
 # --- Normalize raw `agy` usage JSON into compact widget groups JSON ---
 # Input: `.command.data` object from `agy usage --json` or `agy -p "/usage" --output-format json`
-# Output: compact JSON array of groups:
-#   [{ id, name, shortName, description,
-#      fiveHourUtil, fiveHourReset, fiveHourActive,
-#      weeklyUtil, weeklyReset, weeklyActive,
-#      buckets: [{ id, name, window, util, remaining, resetTime, active }] }]
 normalize_usage_groups() {
     jq -c '
         def clean_reset($rf; $rt):
@@ -348,7 +186,6 @@ call_agy_usage() {
             return 0
         fi
     fi
-    # Return raw output on stderr-like inspection by caller for auth classification
     printf '%s' "$raw"
     return 1
 }
@@ -391,10 +228,101 @@ save_cache() {
     fi
 }
 
-# --- Main flow ---
-collect_local_activity
+# --- Account-wide (local + cloud) credits spend & daily quota burn history ---
+update_history() {
+    local groups_json="$1"
+    local credits="$2"
+    mkdir -p "$(dirname "$HISTORY_FILE")" 2>/dev/null || return 0
 
-# Check fresh cache first
+    local existing="{}"
+    if [ -f "$HISTORY_FILE" ] && jq empty "$HISTORY_FILE" >/dev/null 2>&1; then
+        existing=$(cat "$HISTORY_FILE")
+    fi
+
+    local tmp="${HISTORY_FILE}.$$.tmp"
+    if jq \
+        --arg today "$TODAY" \
+        --arg cutoff "$CUTOFF_DATE" \
+        --argjson groups "$groups_json" \
+        --argjson credits "$credits" '
+        .first_seen = (.first_seen // $today)
+        | .daily = ((.daily // {}) | with_entries(select(.key >= $cutoff)))
+        | .daily[$today] = (.daily[$today] // {credits_spent: 0, burn: {}})
+        | .daily[$today].credits_spent = (.daily[$today].credits_spent // 0)
+        | .daily[$today].burn = (.daily[$today].burn // {})
+        | .last_weekly = (.last_weekly // {})
+        | (if ($credits >= 0) then
+            (if (.last_credits != null and $credits < .last_credits) then
+                .daily[$today].credits_spent += (.last_credits - $credits)
+             else . end)
+            | .last_credits = $credits
+           else . end)
+        | reduce ($groups[] | select(.hasWeekly == true)) as $g (.;
+            (.last_weekly[$g.id] // null) as $prev
+            | (if $prev != null then
+                if ($prev.reset == $g.weeklyReset and $g.weeklyUtil > $prev.util) then
+                    ((($g.weeklyUtil - $prev.util) * 10 | round) / 10)
+                elif ($prev.reset != $g.weeklyReset and $g.weeklyUtil > 0) then
+                    (($g.weeklyUtil * 10 | round) / 10)
+                else 0 end
+               else 0 end) as $delta
+            | (if $delta > 0 then
+                .daily[$today].burn[$g.id] = ((((.daily[$today].burn[$g.id] // 0) + $delta) * 10 | round) / 10)
+               else . end)
+            | .last_weekly[$g.id] = {util: $g.weeklyUtil, reset: $g.weeklyReset}
+          )
+    ' <<<"$existing" > "$tmp" 2>/dev/null; then
+        mv -f "$tmp" "$HISTORY_FILE" 2>/dev/null || rm -f "$tmp"
+    else
+        rm -f "$tmp"
+    fi
+}
+
+summarize_history() {
+    [ -f "$HISTORY_FILE" ] || return 0
+    jq empty "$HISTORY_FILE" >/dev/null 2>&1 || return 0
+
+    local parsed
+    parsed=$(jq -r \
+        --arg today "$TODAY" \
+        --arg week_start "$WEEK_START" \
+        --arg month_start "$MONTH_START" \
+        --argjson week_dates "$WEEK_DATES_JSON" \
+        --argjson groups "$GROUPS_JSON" '
+        (.daily // {}) as $d
+        | ($d | to_entries) as $entries
+        | ([ $entries[] | select(.key == $today) | (.value.credits_spent // 0) ] | add // 0) as $today_c
+        | ([ $entries[] | select(.key >= $week_start) | (.value.credits_spent // 0) ] | add // 0) as $week_c
+        | ([ $entries[] | select(.key >= $month_start) | (.value.credits_spent // 0) ] | add // 0) as $month_c
+        | ([ $entries[] | (.value.credits_spent // 0) ] | add // 0) as $all_c
+        | ([ $week_dates[] as $dt | ($d[$dt].credits_spent // 0) | tostring ] | join(",")) as $daily_c
+        | ([ ($groups[].id), ($entries[].value.burn // {} | keys[]) ] | unique) as $gids
+        | (reduce $gids[] as $gid ({};
+            .[$gid] = [ $week_dates[] as $dt | (($d[$dt].burn[$gid] // 0) * 10 | round / 10) ]
+          )) as $burn_map
+        | "TODAY_CREDITS_SPENT=\($today_c)",
+          "WEEK_CREDITS_SPENT=\($week_c)",
+          "MONTH_CREDITS_SPENT=\($month_c)",
+          "ALLTIME_CREDITS_SPENT=\($all_c)",
+          "FIRST_TRACKED=\(.first_seen // "unknown")",
+          "DAILY_CREDITS_SPENT=\($daily_c)",
+          "DAILY_BURN_JSON=\($burn_map | tojson)"
+    ' "$HISTORY_FILE" 2>/dev/null || true)
+
+    while IFS='=' read -r k v; do
+        case "$k" in
+            TODAY_CREDITS_SPENT)   TODAY_CREDITS_SPENT="$v" ;;
+            WEEK_CREDITS_SPENT)    WEEK_CREDITS_SPENT="$v" ;;
+            MONTH_CREDITS_SPENT)   MONTH_CREDITS_SPENT="$v" ;;
+            ALLTIME_CREDITS_SPENT) ALLTIME_CREDITS_SPENT="$v" ;;
+            FIRST_TRACKED)         FIRST_TRACKED="$v" ;;
+            DAILY_CREDITS_SPENT)   DAILY_CREDITS_SPENT="$v" ;;
+            DAILY_BURN_JSON)       DAILY_BURN_JSON="$v" ;;
+        esac
+    done <<< "$parsed"
+}
+
+# --- Main flow ---
 USE_CACHE=false
 if [ "$FORCE_REFRESH" = false ] && [ -f "$USAGE_CACHE" ]; then
     cache_ts=$(jq -r '.cached_at // 0' "$USAGE_CACHE" 2>/dev/null | head -1)
@@ -420,13 +348,12 @@ if [ "$USE_CACHE" = false ]; then
                 REMAINING_CREDITS=$(call_agy_credits "$AGY_BIN" || echo "-1")
                 [[ "$REMAINING_CREDITS" =~ ^-?[0-9]+$ ]] || REMAINING_CREDITS="-1"
                 save_cache "$GROUPS_JSON" "$REMAINING_CREDITS"
+                update_history "$GROUPS_JSON" "$REMAINING_CREDITS"
             else
-                # Valid response but no quota groups (e.g. Enterprise / API key mode)
                 AUTH_STATE="no_quota"
                 load_cache || true
             fi
         else
-            # Classify failure
             lower_err=$(printf '%s' "$raw_usage" | tr '[:upper:]' '[:lower:]')
             if printf '%s' "$lower_err" | grep -qE 'auth|login|sign.?in|credential|unauthorized|unauthenticated'; then
                 AUTH_STATE="not_logged_in"
@@ -442,6 +369,8 @@ if [ "$USE_CACHE" = false ]; then
         load_cache || true
     fi
 fi
+
+summarize_history
 
 # Compute top-level summary metrics (highest 5h utilization, highest weekly utilization)
 PRIMARY_GROUP=""
@@ -482,15 +411,10 @@ echo "FIVE_HOUR_RESET=${FIVE_HOUR_RESET}"
 echo "WEEKLY_UTIL=${WEEKLY_UTIL}"
 echo "WEEKLY_RESET=${WEEKLY_RESET}"
 echo "GROUPS_JSON=${GROUPS_JSON}"
-echo "HAS_LOCAL_STATS=${HAS_LOCAL_STATS}"
-echo "TODAY_SESSIONS=${TODAY_SESSIONS}"
-echo "TODAY_STEPS=${TODAY_STEPS}"
-echo "WEEK_SESSIONS=${WEEK_SESSIONS}"
-echo "WEEK_STEPS=${WEEK_STEPS}"
-echo "MONTH_SESSIONS=${MONTH_SESSIONS}"
-echo "MONTH_STEPS=${MONTH_STEPS}"
-echo "ALLTIME_SESSIONS=${ALLTIME_SESSIONS}"
-echo "ALLTIME_STEPS=${ALLTIME_STEPS}"
-echo "FIRST_SESSION=${FIRST_SESSION}"
-echo "DAILY_STEPS=${DAILY_STEPS}"
-echo "DAILY_SESSIONS=${DAILY_SESSIONS}"
+echo "TODAY_CREDITS_SPENT=${TODAY_CREDITS_SPENT}"
+echo "WEEK_CREDITS_SPENT=${WEEK_CREDITS_SPENT}"
+echo "MONTH_CREDITS_SPENT=${MONTH_CREDITS_SPENT}"
+echo "ALLTIME_CREDITS_SPENT=${ALLTIME_CREDITS_SPENT}"
+echo "FIRST_TRACKED=${FIRST_TRACKED}"
+echo "DAILY_CREDITS_SPENT=${DAILY_CREDITS_SPENT}"
+echo "DAILY_BURN_JSON=${DAILY_BURN_JSON}"

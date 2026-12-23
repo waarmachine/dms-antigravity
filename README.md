@@ -1,6 +1,6 @@
 # Antigravity Monitor
 
-A [DMS (Dank Material Shell)](https://github.com/AvengeMedia/DankMaterialShell) plugin that monitors your [Google Antigravity](https://antigravity.google) reset countdowns, pacing, AI credits, and local session activity directly from the taskbar.
+A [DMS (Dank Material Shell)](https://github.com/AvengeMedia/DankMaterialShell) plugin that monitors your [Google Antigravity](https://antigravity.google) model quotas, reset countdowns, burn-rate pacing, AI credits spending, and daily quota burn (both local and cloud) directly from the taskbar.
 
 Modeled after [dms-claudecode](https://github.com/titeya/dms-claudecode).
 
@@ -11,11 +11,8 @@ Modeled after [dms-claudecode](https://github.com/titeya/dms-claudecode).
 - **Taskbar pill** (horizontal and vertical) with circular progress ring showing 5-hour quota utilization (or remaining %) and over-pace indicator (`↑`)
 - **Dynamic model groups** — automatically discovers every quota group returned by `agy usage --json` (e.g. `Gemini`, `Claude & GPT`, `Gemini 4 Argon`) with quick-switch tabs
 - **5-hour and weekly rate windows** with circular progress rings, live reset countdowns, and linear burn-rate pacing indicators (e.g. `"6% over pace"`, `"25% under pace"`, `"On pace"`)
-- **AI Credits** balance displayed in the popout header when available
-- **Local CLI & IDE activity tracking** (optional, via `sqlite3`) — combines `~/.gemini/antigravity-cli/conversation_summaries.db` and `~/.gemini/antigravity/conversation_summaries.db` for:
-  - Today, calendar week, and calendar month step & session counts
-  - Weekly activity bar chart (Monday–Sunday) with interactive hover tooltips
-  - All-time session and step totals with first-session date
+- **AI Credits spending tracker (local + cloud)** — tracks your account's remaining AI Credits balance and records credit drops over time for Today, Week, Month, and All-time spend totals
+- **Daily Credits Spent / Daily Quota Burn chart (Monday–Sunday)** — shows daily credits spent (or daily `%` of weekly quota burned per model group when no credits are spent) with interactive hover tooltips, reflecting both local and cloud usage
 - **Flexible display & settings**:
   - Configurable refresh interval (2 to 15 minutes, default 5)
   - Toggle pacing indicators
@@ -29,7 +26,6 @@ Modeled after [dms-claudecode](https://github.com/titeya/dms-claudecode).
 - [DMS Shell](https://github.com/AvengeMedia/DankMaterialShell)
 - [jq](https://jqlang.github.io/jq/) (JSON processor)
 - [Google Antigravity CLI (`agy`)](https://antigravity.google/docs/cli/reference) signed in via `agy login`
-- `sqlite3` (optional, for local CLI/IDE activity stats and daily chart)
 
 ## Installation
 
@@ -65,9 +61,9 @@ Open DMS Settings (`Mod + ,` > Plugins > Antigravity Monitor) to configure:
 At the configured interval, the widget runs `get-antigravity-usage`, which:
 
 1. Queries `agy usage --json` (falling back to `agy -p "/usage" --output-format json` on older CLI versions) — slash commands expand locally without starting a model turn (`num_turns: 0`).
-2. Queries `agy -p "/credits" --output-format json` for AI Credits balance.
+2. Queries `agy -p "/credits" --output-format json` for your account's remaining AI Credits balance.
 3. Caches the normalized result atomically in `${XDG_CACHE_HOME:-~/.cache}/dms-antigravity/usage-cache.json` (90-second TTL) with stale fallback on transient errors.
-4. Optionally reads `conversation_summaries.db` from both `~/.gemini/antigravity-cli/` and `~/.gemini/antigravity/` via `sqlite3` for local session/step counts and the Mon–Sun activity chart.
+4. Tracks credit balance drops and weekly quota utilization deltas across polls in `${XDG_CACHE_HOME:-~/.cache}/dms-antigravity/history.json`, capturing both local and cloud usage for Today / Week / Month spend and the Mon–Sun chart.
 
 No OAuth tokens are read or stored by this plugin; authentication is handled entirely by `agy`.
 

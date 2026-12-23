@@ -24,7 +24,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: root.tr("Monitor your Google Antigravity model quotas, reset countdowns, pacing, AI credits, and local CLI/IDE activity via the `agy` CLI.")
+        text: root.tr("Monitor your Google Antigravity model quotas, reset countdowns, pacing, AI credits, and daily burn via the `agy` CLI.")
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap

@@ -1,7 +1,7 @@
 {
   "id": "antigravityMonitor",
   "name": "Antigravity Monitor",
-  "description": "Monitor your Google Antigravity model quotas, reset countdowns, pacing, AI credits, and local session activity in the taskbar",
+  "description": "Monitor Google Antigravity quotas with burn-rate pacing, AI credits spending, and daily quota burn charts",
   "version": "1.0.0",
   "author": "waarmachine",
   "icon": "monitoring",
@@ -13,8 +13,7 @@
   "settings": "./AntigravityUsageSettings.qml",
   "dependencies": [
     "agy",
-    "jq",
-    "sqlite3"
+    "jq"
   ],
   "permissions": [
     "settings_read",

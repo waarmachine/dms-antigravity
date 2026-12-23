@@ -122,67 +122,59 @@ echo "=== Test 4: Missing agy binary ==="
 OUT4=$(ANTIGRAVITY_AGY="/nonexistent/agy-binary" ANTIGRAVITY_GEMINI_DIR="$TMPDIR_TEST/empty-gemini" ANTIGRAVITY_CACHE_FILE="$TMPDIR_TEST/cache4.json" bash "$COLLECTOR")
 assert_eq "Missing agy sets AUTH_STATE=missing" "missing" "$(get_val "$OUT4" AUTH_STATE)"
 
-# --- Test 5: Local SQLite CLI + IDE activity aggregation ---
-echo "=== Test 5: Local SQLite CLI + IDE activity ==="
-if command -v sqlite3 >/dev/null 2>&1; then
-    GDIR="$TMPDIR_TEST/gemini-sql"
-    mkdir -p "$GDIR/antigravity-cli" "$GDIR/antigravity" "$GDIR/antigravity-ide" "$GDIR/antigravity-backup"
-    TODAY_ISO="$(date -u +%Y-%m-%d) 12:00:00.000000+00:00"
-    sqlite3 "$GDIR/antigravity-cli/conversation_summaries.db" "
-        CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, step_count integer, last_modified_time datetime);
-        INSERT INTO conversation_summaries VALUES ('c1', 12, '$TODAY_ISO');
-        INSERT INTO conversation_summaries VALUES ('c2', 8, '$TODAY_ISO');
-    "
-    sqlite3 "$GDIR/antigravity/conversation_summaries.db" "
-        CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, step_count integer, last_modified_time datetime);
-        INSERT INTO conversation_summaries VALUES ('i1', 5, '$TODAY_ISO');
-        INSERT INTO conversation_summaries VALUES ('i2', 3, '2026-01-15 10:00:00.000000+00:00');
-    "
-    sqlite3 "$GDIR/antigravity-ide/conversation_summaries.db" "
-        CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, step_count integer, last_modified_time datetime);
-        INSERT INTO conversation_summaries VALUES ('i1', 5, '$TODAY_ISO');
-        INSERT INTO conversation_summaries VALUES ('ide1', 10, '$TODAY_ISO');
-    "
-    sqlite3 "$GDIR/antigravity-backup/conversation_summaries.db" "
-        CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, step_count integer, last_modified_time datetime);
-        INSERT INTO conversation_summaries VALUES ('bak1', 999, '$TODAY_ISO');
-    "
-    OUT5=$(ANTIGRAVITY_AGY="$STUB1" ANTIGRAVITY_GEMINI_DIR="$GDIR" ANTIGRAVITY_CACHE_FILE="$CACHE1" bash "$COLLECTOR")
-    assert_eq "HAS_LOCAL_STATS is true" "true" "$(get_val "$OUT5" HAS_LOCAL_STATS)"
-    assert_eq "TODAY_SESSIONS deduplicates CLI+App+IDE and skips backup (4)" "4" "$(get_val "$OUT5" TODAY_SESSIONS)"
-    assert_eq "TODAY_STEPS deduplicates CLI+App+IDE and skips backup (35)" "35" "$(get_val "$OUT5" TODAY_STEPS)"
-    assert_eq "ALLTIME_SESSIONS is 5" "5" "$(get_val "$OUT5" ALLTIME_SESSIONS)"
-    assert_eq "ALLTIME_STEPS is 38" "38" "$(get_val "$OUT5" ALLTIME_STEPS)"
-    assert_eq "FIRST_SESSION is 2026-01-15" "2026-01-15" "$(get_val "$OUT5" FIRST_SESSION)"
+# --- Test 5: Credits spend & daily quota burn history tracking ---
+echo "=== Test 5: Credits spend & daily quota burn history ==="
+HIST5="$TMPDIR_TEST/history5.json"
+CACHE5="$TMPDIR_TEST/cache5.json"
+STUB5A="$TMPDIR_TEST/agy-5a"
+STUB5B="$TMPDIR_TEST/agy-5b"
+STUB5C="$TMPDIR_TEST/agy-5c"
 
-    # Alternate timestamp formats + per-conversation DB fallback
-    GDIR2="$TMPDIR_TEST/gemini2"
-    mkdir -p "$GDIR2/antigravity-cli/conversations"
-    NOW_S=$(date +%s)
-    GO_TS="$(date -u +'%Y-%m-%d %H:%M:%S').123456789 +0000 UTC"
-    sqlite3 "$GDIR2/antigravity-cli/conversation_summaries.db" "
-        CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, step_count integer, last_modified_time, last_user_input_time);
-        INSERT INTO conversation_summaries VALUES ('go1', 1, '$GO_TS', NULL);
-        INSERT INTO conversation_summaries VALUES ('sec1', 2, $NOW_S, NULL);
-        INSERT INTO conversation_summaries VALUES ('ms1', 3, $((NOW_S * 1000)), NULL);
-        INSERT INTO conversation_summaries VALUES ('txt1', 4, '$NOW_S', NULL);
-        INSERT INTO conversation_summaries VALUES ('ui1', 5, '2026-01-15 10:00:00', '$TODAY_ISO');
-    "
-    touch "$GDIR2/antigravity-cli/conversations/go1.db" "$GDIR2/antigravity-cli/conversations/newconv.db"
-    OUT6=$(ANTIGRAVITY_AGY="$STUB1" ANTIGRAVITY_GEMINI_DIR="$GDIR2" ANTIGRAVITY_CACHE_FILE="$CACHE1" bash "$COLLECTOR")
-    assert_eq "Alt formats + conv files: TODAY_SESSIONS (6)" "6" "$(get_val "$OUT6" TODAY_SESSIONS)"
-    assert_eq "Alt formats + conv files: TODAY_STEPS (15)" "15" "$(get_val "$OUT6" TODAY_STEPS)"
-
-    # Only per-conversation DBs present (no summaries index)
-    GDIR3="$TMPDIR_TEST/gemini3"
-    mkdir -p "$GDIR3/antigravity-cli/conversations"
-    touch "$GDIR3/antigravity-cli/conversations/a.db" "$GDIR3/antigravity-cli/conversations/b.db"
-    OUT7=$(ANTIGRAVITY_AGY="$STUB1" ANTIGRAVITY_GEMINI_DIR="$GDIR3" ANTIGRAVITY_CACHE_FILE="$CACHE1" bash "$COLLECTOR")
-    assert_eq "Conv-files only: HAS_LOCAL_STATS" "true" "$(get_val "$OUT7" HAS_LOCAL_STATS)"
-    assert_eq "Conv-files only: TODAY_SESSIONS (2)" "2" "$(get_val "$OUT7" TODAY_SESSIONS)"
+# Poll 1: baseline (500 credits, Gemini weekly 20% used, reset 2026-12-28)
+cat > "$STUB5A" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "usage" ]; then
+    echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"g-5h","window":"5h","remaining_fraction":0.9,"reset_time":"2026-12-23T22:00:00Z"},{"id":"g-w","window":"weekly","remaining_fraction":0.8,"reset_time":"2026-12-28T22:00:00Z"}]}]}}}'
 else
-    echo "  SKIP: sqlite3 not installed"
+    echo '{"status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":500}}}'
 fi
+EOF
+# Poll 2: 35 credits spent (500->465), Gemini weekly increased 20%->27.5% (+7.5% burn)
+cat > "$STUB5B" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "usage" ]; then
+    echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"g-5h","window":"5h","remaining_fraction":0.7,"reset_time":"2026-12-23T22:00:00Z"},{"id":"g-w","window":"weekly","remaining_fraction":0.725,"reset_time":"2026-12-28T22:00:00Z"}]}]}}}'
+else
+    echo '{"status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":465}}}'
+fi
+EOF
+# Poll 3: credit top-up (465->1000 should NOT record negative spend), weekly window rolled over to 2027-01-04 with 3.0% used (+3.0% burn -> total 10.5%)
+cat > "$STUB5C" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "usage" ]; then
+    echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"g-5h","window":"5h","remaining_fraction":0.95,"reset_time":"2026-12-24T03:00:00Z"},{"id":"g-w","window":"weekly","remaining_fraction":0.97,"reset_time":"2027-01-04T22:00:00Z"}]}]}}}'
+else
+    echo '{"status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":1000}}}'
+fi
+EOF
+chmod +x "$STUB5A" "$STUB5B" "$STUB5C"
+
+OUT5A=$(ANTIGRAVITY_AGY="$STUB5A" ANTIGRAVITY_CACHE_FILE="$CACHE5" ANTIGRAVITY_HISTORY_FILE="$HIST5" bash "$COLLECTOR" --force)
+assert_eq "Baseline poll records 0 credits spent" "0" "$(get_val "$OUT5A" TODAY_CREDITS_SPENT)"
+
+OUT5B=$(ANTIGRAVITY_AGY="$STUB5B" ANTIGRAVITY_CACHE_FILE="$CACHE5" ANTIGRAVITY_HISTORY_FILE="$HIST5" bash "$COLLECTOR" --force)
+assert_eq "Credit drop records 35 spent today" "35" "$(get_val "$OUT5B" TODAY_CREDITS_SPENT)"
+assert_eq "Credit drop records 35 spent this week" "35" "$(get_val "$OUT5B" WEEK_CREDITS_SPENT)"
+assert_eq "Credit drop records 35 spent all-time" "35" "$(get_val "$OUT5B" ALLTIME_CREDITS_SPENT)"
+TODAY_IDX=$(( $(date +%u) - 1 ))
+BURN5B=$(get_val "$OUT5B" DAILY_BURN_JSON | jq -r ".gemini[$TODAY_IDX]")
+assert_eq "Quota increase records +7.5% burn today" "7.5" "$BURN5B"
+
+OUT5C=$(ANTIGRAVITY_AGY="$STUB5C" ANTIGRAVITY_CACHE_FILE="$CACHE5" ANTIGRAVITY_HISTORY_FILE="$HIST5" bash "$COLLECTOR" --force)
+assert_eq "Top-up does not reduce credits spent (stays 35)" "35" "$(get_val "$OUT5C" TODAY_CREDITS_SPENT)"
+assert_eq "Remaining credits updated to 1000" "1000" "$(get_val "$OUT5C" REMAINING_CREDITS)"
+BURN5C=$(get_val "$OUT5C" DAILY_BURN_JSON | jq -r ".gemini[$TODAY_IDX]")
+assert_eq "Weekly rollover adds +3.0% burn today (total 10.5)" "10.5" "$BURN5C"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

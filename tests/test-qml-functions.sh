@@ -66,18 +66,13 @@ const sandbox = {
     weeklyReset: "",
     groups: [],
     selectedGroupId: "",
-    hasLocalStats: false,
-    todaySessions: 0,
-    todaySteps: 0,
-    weekSessions: 0,
-    weekSteps: 0,
-    monthSessions: 0,
-    monthSteps: 0,
-    alltimeSessions: 0,
-    alltimeSteps: 0,
-    firstSession: "",
-    dailySteps: [0, 0, 0, 0, 0, 0, 0],
-    dailySessions: [0, 0, 0, 0, 0, 0, 0]
+    todayCreditsSpent: 0,
+    weekCreditsSpent: 0,
+    monthCreditsSpent: 0,
+    alltimeCreditsSpent: 0,
+    firstTracked: "",
+    dailyCreditsSpent: [0, 0, 0, 0, 0, 0, 0],
+    dailyBurnByGroup: {}
 };
 
 vm.createContext(sandbox);
@@ -139,16 +134,20 @@ test("paceInfo classifies under, on, over, and over_quota", () => {
     assert.strictEqual(sandbox.paceInfo(0, "", 18000000).status, "unknown");
 });
 
-test("parseLine updates state and selects first group", () => {
+test("parseLine updates state, credits, and daily burn", () => {
     sandbox.parseLine("AUTH_STATE=ok");
     sandbox.parseLine("REMAINING_CREDITS=42");
     sandbox.parseLine('GROUPS_JSON=[{"id":"gemini","shortName":"Gemini","hasFiveHour":true,"fiveHourUtil":18.7,"fiveHourReset":"2026-12-23T15:00:00Z","hasWeekly":true,"weeklyUtil":22.7,"weeklyReset":"2026-12-28T12:00:00Z"}]');
-    sandbox.parseLine("DAILY_STEPS=10,20,0,5,0,0,0");
+    sandbox.parseLine("TODAY_CREDITS_SPENT=15");
+    sandbox.parseLine("DAILY_CREDITS_SPENT=0,10,15,0,0,0,0");
+    sandbox.parseLine('DAILY_BURN_JSON={"gemini":[0,3.2,5.5,0,0,0,0]}');
     assert.strictEqual(sandbox.authState, "ok");
     assert.strictEqual(sandbox.remainingCredits, 42);
     assert.strictEqual(sandbox.groups.length, 1);
     assert.strictEqual(sandbox.selectedGroupId, "gemini");
-    assert.deepStrictEqual(Array.from(sandbox.dailySteps), [10, 20, 0, 5, 0, 0, 0]);
+    assert.strictEqual(sandbox.todayCreditsSpent, 15);
+    assert.deepStrictEqual(Array.from(sandbox.dailyCreditsSpent), [0, 10, 15, 0, 0, 0, 0]);
+    assert.deepStrictEqual(Array.from(sandbox.dailyBurnByGroup.gemini), [0, 3.2, 5.5, 0, 0, 0, 0]);
 });
 
 console.log(`\nResults: ${passed} passed, 0 failed`);

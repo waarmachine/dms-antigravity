@@ -37,9 +37,9 @@ for field in component settings; do
     fi
 done
 
-echo "=== Test 4: Dependencies contain agy, jq, sqlite3 ==="
+echo "=== Test 4: Dependencies contain agy, jq ==="
 DEPS=$(jq -r '.dependencies[]' "$PLUGIN_JSON" 2>/dev/null)
-for dep in agy jq sqlite3; do
+for dep in agy jq; do
     if echo "$DEPS" | grep -qx "$dep"; then
         pass "dependencies contains '$dep'"
     else

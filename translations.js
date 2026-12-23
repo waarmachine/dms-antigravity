@@ -13,6 +13,8 @@ var strings = {
         { fr: "utilisé", es: "usado" },
     "left":
         { fr: "restant", es: "restante" },
+    "remaining":
+        { fr: "restants", es: "restantes" },
     "Resets in":
         { fr: "Réinitialisation dans", es: "Restablecimiento en" },
     "Resetting...":
@@ -23,20 +25,24 @@ var strings = {
         { fr: "5 h", es: "5 h" },
     "7d":
         { fr: "7 j", es: "7 d" },
-    "Activity":
-        { fr: "Activité", es: "Actividad" },
     "Today":
         { fr: "Aujourd'hui", es: "Hoy" },
     "Week":
         { fr: "Semaine", es: "Semana" },
     "Month":
         { fr: "Mois", es: "Mes" },
-    "Daily Activity":
-        { fr: "Activité quotidienne", es: "Actividad diaria" },
-    "sessions":
-        { fr: "sessions", es: "sesiones" },
-    "steps":
-        { fr: "étapes", es: "pasos" },
+    "spent":
+        { fr: "dépensés", es: "gastados" },
+    "credits":
+        { fr: "crédits", es: "créditos" },
+    "today":
+        { fr: "aujourd'hui", es: "hoy" },
+    "weekly":
+        { fr: "hebdo", es: "semanal" },
+    "Daily Credits Spent":
+        { fr: "Crédits dépensés par jour", es: "Créditos gastados por día" },
+    "Daily Quota Burn":
+        { fr: "Consommation quotidienne", es: "Consumo diario de cuota" },
     "Since":
         { fr: "Depuis", es: "Desde" },
     // Pacing
@@ -70,10 +76,10 @@ var strings = {
             es: "No se pudieron actualizar las cuotas de Antigravity. Se muestran los últimos valores conocidos."
         },
     // Settings
-    "Monitor your Google Antigravity model quotas, reset countdowns, pacing, AI credits, and local CLI/IDE activity via the `agy` CLI.":
+    "Monitor your Google Antigravity model quotas, reset countdowns, pacing, AI credits, and daily burn via the `agy` CLI.":
         {
-            fr: "Surveillez vos quotas de modèles Google Antigravity, les délais de réinitialisation, le rythme, les crédits IA et votre activité locale CLI/IDE via `agy`.",
-            es: "Supervisa tus cuotas de modelos de Google Antigravity, cuentas regresivas de reinicio, ritmo, créditos de IA y actividad local de CLI/IDE mediante `agy`."
+            fr: "Surveillez vos quotas de modèles Google Antigravity, les délais de réinitialisation, le rythme, les crédits IA et votre consommation quotidienne via `agy`.",
+            es: "Supervisa tus cuotas de modelos de Google Antigravity, cuentas regresivas de reinicio, ritmo, créditos de IA y consumo diario mediante `agy`."
         },
     "Refresh Interval":
         { fr: "Intervalle de rafraîchissement", es: "Intervalo de actualización" },
