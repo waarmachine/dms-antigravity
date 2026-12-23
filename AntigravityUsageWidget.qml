@@ -144,7 +144,7 @@ PluginComponent {
         return dow === 0 ? 6 : dow - 1;
     }
 
-    property real maxDailySteps: Math.max.apply(null, dailySteps) || 1
+    property real maxDailySteps: Math.max.apply(null, dailySteps) || 0
 
     Timer {
         interval: 60000
@@ -1112,9 +1112,9 @@ PluginComponent {
                                                 anchors.bottom: parent.bottom
                                                 anchors.horizontalCenter: parent.horizontalCenter
                                                 width: Math.max(parent.width - 4, 4)
-                                                height: root.maxDailySteps > 0
-                                                    ? Math.max(root.dailySteps[index] / root.maxDailySteps * parent.height, root.dailySteps[index] > 0 ? 3 : 0)
-                                                    : 0
+                                                property real dayVal: root.maxDailySteps > 0 ? root.dailySteps[index] : root.dailySessions[index]
+                                                property real dayMax: root.maxDailySteps > 0 ? root.maxDailySteps : (Math.max.apply(null, root.dailySessions) || 1)
+                                                height: dayVal > 0 ? Math.max(dayVal / dayMax * parent.height, 3) : 0
                                                 radius: 2
                                                 color: index === root.todayIndex ? Theme.primary : Theme.surfaceVariant
                                                 opacity: root.hoveredDay >= 0 && index !== root.hoveredDay ? 0.4 : 1.0

@@ -107,11 +107,11 @@ HAS_LOCAL_STATS="false"
 collect_local_activity() {
     command -v sqlite3 >/dev/null 2>&1 || return 0
 
-    local cli_db="${GEMINI_DIR}/antigravity-cli/conversation_summaries.db"
-    local ide_db="${GEMINI_DIR}/antigravity/conversation_summaries.db"
     local dbs=()
-    [ -f "$cli_db" ] && dbs+=("$cli_db")
-    [ -f "$ide_db" ] && dbs+=("$ide_db")
+    local candidate
+    while IFS= read -r -d '' candidate; do
+        dbs+=("$candidate")
+    done < <(find "$GEMINI_DIR" -maxdepth 2 -name "conversation_summaries.db" -type f -print0 2>/dev/null)
     [ "${#dbs[@]}" -gt 0 ] || return 0
 
     HAS_LOCAL_STATS="true"
@@ -126,7 +126,7 @@ collect_local_activity() {
     local rows=""
     local db db_out
     for db in "${dbs[@]}"; do
-        db_out=$(sqlite3 -separator $'\t' "$db" "
+        db_out=$(sqlite3 -cmd ".timeout 2000" -separator $'\t' "$db" "
             SELECT date(last_modified_time, 'localtime'),
                    count(*),
                    coalesce(sum(step_count), 0)
