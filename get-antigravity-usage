@@ -17,8 +17,8 @@
 set -euo pipefail
 
 GEMINI_DIR="${ANTIGRAVITY_GEMINI_DIR:-${HOME}/.gemini}"
-CACHE_DIR="${GEMINI_DIR}/antigravity-cli"
-USAGE_CACHE="${ANTIGRAVITY_CACHE_FILE:-${CACHE_DIR}/dms-usage-cache.json}"
+CACHE_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/dms-antigravity"
+USAGE_CACHE="${ANTIGRAVITY_CACHE_FILE:-${CACHE_DIR}/usage-cache.json}"
 USAGE_CACHE_TTL="${ANTIGRAVITY_CACHE_TTL:-90}"
 
 CUSTOM_AGY_PATH=""

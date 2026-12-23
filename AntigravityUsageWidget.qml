@@ -541,7 +541,7 @@ PluginComponent {
             StyledText {
                 text: root.displayPercent(root.pillUtil) + "%" + (root.pillOverPace ? " ↑" : "")
                 font.pixelSize: Theme.barTextSize(root.barThickness, root.barConfig?.fontScale, root.barConfig?.maximizeWidgetText)
-                color: root.pillOverPace ? root.paceColor(root.pillPace.status) : Theme.surfaceText
+                color: root.pillOverPace ? root.paceColor(root.pillPace.status) : Theme.widgetTextColor
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
@@ -589,7 +589,7 @@ PluginComponent {
             StyledText {
                 text: root.displayPercent(root.pillUtil) + "%" + (root.pillOverPace ? " ↑" : "")
                 font.pixelSize: Theme.barTextSize(root.barThickness, root.barConfig?.fontScale, root.barConfig?.maximizeWidgetText)
-                color: root.pillOverPace ? root.paceColor(root.pillPace.status) : Theme.surfaceText
+                color: root.pillOverPace ? root.paceColor(root.pillPace.status) : Theme.widgetTextColor
                 anchors.horizontalCenter: parent.horizontalCenter
             }
         }
@@ -626,8 +626,8 @@ PluginComponent {
                         delegate: Rectangle {
                             required property var modelData
                             width: groupTabLabel.implicitWidth + Theme.spacingM * 2
-                            height: 30
-                            radius: 15
+                            height: groupTabLabel.implicitHeight + Theme.spacingS * 2
+                            radius: Theme.cornerRadius
                             color: root.selectedGroupId === modelData.id ? Theme.primary : Theme.surfaceVariant
 
                             Behavior on color {
@@ -762,7 +762,9 @@ PluginComponent {
                             StyledText {
                                 width: parent.width
                                 text: root.displayFiveHourCountdown
-                                    ? root.tr("Resets in") + " " + root.displayFiveHourCountdown
+                                    ? (root.displayFiveHourCountdown === root.tr("Resetting...")
+                                        ? root.displayFiveHourCountdown
+                                        : root.tr("Resets in") + " " + root.displayFiveHourCountdown)
                                     : (root.authOk && root.displayFiveHourUtil === 0 ? root.tr("Not started") : "")
                                 font.pixelSize: Theme.fontSizeMedium
                                 color: Theme.surfaceVariantText
@@ -826,7 +828,7 @@ PluginComponent {
                             StyledText {
                                 anchors.centerIn: parent
                                 text: root.displayPercent(root.displayWeeklyUtil) + "%"
-                                font.pixelSize: 14
+                                font.pixelSize: Theme.fontSizeMedium
                                 font.weight: Font.DemiBold
                                 color: Theme.surfaceText
                             }
@@ -871,7 +873,9 @@ PluginComponent {
                             StyledText {
                                 width: parent.width
                                 text: root.displayWeeklyCountdown
-                                    ? root.tr("Resets in") + " " + root.displayWeeklyCountdown
+                                    ? (root.displayWeeklyCountdown === root.tr("Resetting...")
+                                        ? root.displayWeeklyCountdown
+                                        : root.tr("Resets in") + " " + root.displayWeeklyCountdown)
                                     : (root.authOk && root.displayWeeklyUtil === 0 ? root.tr("Not started") : "")
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.surfaceVariantText
@@ -907,7 +911,7 @@ PluginComponent {
 
                             Column {
                                 width: parent.width / 3
-                                spacing: 4
+                                spacing: Theme.spacingXS
 
                                 StyledText {
                                     text: root.tr("Today")
@@ -932,7 +936,7 @@ PluginComponent {
 
                             Column {
                                 width: parent.width / 3
-                                spacing: 4
+                                spacing: Theme.spacingXS
 
                                 StyledText {
                                     text: root.tr("Week")
@@ -957,7 +961,7 @@ PluginComponent {
 
                             Column {
                                 width: parent.width / 3
-                                spacing: 4
+                                spacing: Theme.spacingXS
 
                                 StyledText {
                                     text: root.tr("Month")
@@ -1010,27 +1014,27 @@ PluginComponent {
                             Row {
                                 id: chartRow
                                 anchors.fill: parent
-                                spacing: 4
+                                spacing: Theme.spacingXS
 
                                 Repeater {
                                     model: 7
                                     delegate: Column {
-                                        width: (chartRow.width - 6 * 4) / 7
+                                        width: (chartRow.width - 6 * Theme.spacingXS) / 7
                                         height: chartRow.height
-                                        spacing: 2
+                                        spacing: Theme.spacingXXS
 
                                         Item {
                                             width: parent.width
-                                            height: parent.height - dayLabel.height - 2
+                                            height: parent.height - dayLabel.height - Theme.spacingXXS
 
                                             Rectangle {
                                                 anchors.bottom: parent.bottom
                                                 anchors.horizontalCenter: parent.horizontalCenter
-                                                width: Math.max(parent.width - 4, 4)
+                                                width: Math.max(parent.width - Theme.spacingXS, Theme.spacingXS)
                                                 property real dayVal: root.maxDailySteps > 0 ? root.dailySteps[index] : root.dailySessions[index]
                                                 property real dayMax: root.maxDailySteps > 0 ? root.maxDailySteps : (Math.max.apply(null, root.dailySessions) || 1)
                                                 height: dayVal > 0 ? Math.max(dayVal / dayMax * parent.height, 3) : 0
-                                                radius: 2
+                                                radius: Math.min(width / 2, Theme.cornerRadiusSmall)
                                                 color: index === root.todayIndex ? Theme.primary : Theme.surfaceVariant
                                                 opacity: root.hoveredDay >= 0 && index !== root.hoveredDay ? 0.4 : 1.0
 
@@ -1053,7 +1057,7 @@ PluginComponent {
                                         StyledText {
                                             id: dayLabel
                                             text: root.dayLabels[index]
-                                            font.pixelSize: 11
+                                            font.pixelSize: Theme.fontSizeSmall
                                             color: index === root.hoveredDay || index === root.todayIndex ? Theme.primary : Theme.surfaceVariantText
                                             anchors.horizontalCenter: parent.horizontalCenter
                                         }
@@ -1070,20 +1074,20 @@ PluginComponent {
                         z: 10
 
                         x: {
-                            var colW = (chartRow.width - 6 * 4) / 7;
-                            var cx = root.hoveredDay * (colW + 4) + colW / 2 - width / 2;
+                            var colW = (chartRow.width - 6 * Theme.spacingXS) / 7;
+                            var cx = root.hoveredDay * (colW + Theme.spacingXS) + colW / 2 - width / 2;
                             var chartX = chartRow.mapToItem(chartTooltip.parent, 0, 0).x;
                             var raw = chartX + cx;
                             return Math.max(Theme.spacingM, Math.min(raw, parent.width - width - Theme.spacingM));
                         }
                         y: {
                             var chartY = chartRow.mapToItem(chartTooltip.parent, 0, 0).y;
-                            return chartY - height - 2;
+                            return chartY - height - Theme.spacingXXS;
                         }
 
                         width: tooltipCol.width + Theme.spacingS * 2
                         height: tooltipCol.height + Theme.spacingXS * 2
-                        radius: 4
+                        radius: Theme.cornerRadiusSmall
                         color: Theme.surfaceContainer
 
                         Column {
@@ -1093,7 +1097,7 @@ PluginComponent {
 
                             StyledText {
                                 text: root.hoveredDay >= 0 ? root.formatCount(root.dailySteps[root.hoveredDay]) + " " + root.tr("steps") : ""
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.fontSizeSmall
                                 font.weight: Font.DemiBold
                                 color: Theme.surfaceText
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -1101,7 +1105,7 @@ PluginComponent {
 
                             StyledText {
                                 text: root.hoveredDay >= 0 ? root.dailySessions[root.hoveredDay] + " " + root.tr("sessions") : ""
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.surfaceVariantText
                                 anchors.horizontalCenter: parent.horizontalCenter
                             }
@@ -1125,7 +1129,7 @@ PluginComponent {
                         DankIcon {
                             id: allTimeIcon
                             name: "calendar_today"
-                            size: 14
+                            size: Theme.iconSizeSmall
                             color: Theme.surfaceVariantText
                             anchors.verticalCenter: parent.verticalCenter
                         }

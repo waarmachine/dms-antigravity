@@ -66,7 +66,7 @@ At the configured interval, the widget runs `get-antigravity-usage`, which:
 
 1. Queries `agy usage --json` (falling back to `agy -p "/usage" --output-format json` on older CLI versions) — slash commands expand locally without starting a model turn (`num_turns: 0`).
 2. Queries `agy -p "/credits" --output-format json` for AI Credits balance.
-3. Caches the normalized result atomically in `~/.gemini/antigravity-cli/dms-usage-cache.json` (90-second TTL) with stale fallback on transient errors.
+3. Caches the normalized result atomically in `${XDG_CACHE_HOME:-~/.cache}/dms-antigravity/usage-cache.json` (90-second TTL) with stale fallback on transient errors.
 4. Optionally reads `conversation_summaries.db` from both `~/.gemini/antigravity-cli/` and `~/.gemini/antigravity/` via `sqlite3` for local session/step counts and the Mon–Sun activity chart.
 
 No OAuth tokens are read or stored by this plugin; authentication is handled entirely by `agy`.

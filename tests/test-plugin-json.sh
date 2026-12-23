@@ -37,13 +37,15 @@ for field in component settings; do
     fi
 done
 
-echo "=== Test 4: Requires contains jq ==="
-REQUIRES=$(jq -r '.requires[]' "$PLUGIN_JSON" 2>/dev/null)
-if echo "$REQUIRES" | grep -qx "jq"; then
-    pass "requires contains 'jq'"
-else
-    fail "requires missing 'jq'"
-fi
+echo "=== Test 4: Dependencies contain agy, jq, sqlite3 ==="
+DEPS=$(jq -r '.dependencies[]' "$PLUGIN_JSON" 2>/dev/null)
+for dep in agy jq sqlite3; do
+    if echo "$DEPS" | grep -qx "$dep"; then
+        pass "dependencies contains '$dep'"
+    else
+        fail "dependencies missing '$dep'"
+    fi
+done
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

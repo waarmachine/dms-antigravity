@@ -11,8 +11,10 @@
   ],
   "component": "./AntigravityUsageWidget.qml",
   "settings": "./AntigravityUsageSettings.qml",
-  "requires": [
-    "jq"
+  "dependencies": [
+    "agy",
+    "jq",
+    "sqlite3"
   ],
   "permissions": [
     "settings_read",
