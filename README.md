@@ -1,6 +1,6 @@
 # Antigravity Monitor
 
-A [DMS (Dank Material Shell)](https://github.com/AvengeMedia/DankMaterialShell) plugin that monitors your [Google Antigravity](https://antigravity.google) model quotas, reset countdowns, pacing, AI credits, and local CLI/IDE session activity directly from the taskbar.
+A [DMS (Dank Material Shell)](https://github.com/AvengeMedia/DankMaterialShell) plugin that monitors your [Google Antigravity](https://antigravity.google) reset countdowns, pacing, AI credits, and local session activity directly from the taskbar.
 
 Modeled after [dms-claudecode](https://github.com/titeya/dms-claudecode).
 
