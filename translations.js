@@ -19,8 +19,6 @@ var strings = {
         { fr: "Réinitialisation...", es: "Restableciendo..." },
     "Not started":
         { fr: "Non démarrée", es: "Sin iniciar" },
-    "All Model Groups":
-        { fr: "Tous les groupes de modèles", es: "Todos los grupos de modelos" },
     "5h":
         { fr: "5 h", es: "5 h" },
     "7d":
