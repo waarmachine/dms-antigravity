@@ -7,7 +7,7 @@ import "translations.js" as Tr
 
 PluginSettings {
     id: root
-    pluginId: "antigravityUsage"
+    pluginId: "antigravityMonitor"
 
     property string lang: (SessionData.locale || Qt.locale().name).split(/[_-]/)[0]
     function tr(key) {
@@ -16,7 +16,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: root.tr("Antigravity Usage")
+        text: root.tr("Antigravity Monitor")
         font.pixelSize: Theme.fontSizeLarge
         font.weight: Font.Medium
         color: Theme.surfaceText

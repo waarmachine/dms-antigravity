@@ -1,10 +1,10 @@
-# Antigravity Usage
+# Antigravity Monitor
 
 A [DMS (Dank Material Shell)](https://github.com/AvengeMedia/DankMaterialShell) plugin that monitors your [Google Antigravity](https://antigravity.google) model quotas, reset countdowns, pacing, AI credits, and local CLI/IDE session activity directly from the taskbar.
 
 Modeled after [dms-claudecode](https://github.com/titeya/dms-claudecode).
 
-![Antigravity Usage screenshot](./screenshot.png)
+![Antigravity Monitor screenshot](./screenshot.png)
 
 ## Features
 
@@ -39,20 +39,20 @@ Clone this repository into your DMS plugins directory:
 
 ```bash
 git clone https://github.com/waarmachine/dms-antigravity \
-  ~/.config/DankMaterialShell/plugins/antigravityUsage
+  ~/.config/DankMaterialShell/plugins/antigravityMonitor
 ```
 
 Ensure the collector script is executable:
 
 ```bash
-chmod +x ~/.config/DankMaterialShell/plugins/antigravityUsage/get-antigravity-usage
+chmod +x ~/.config/DankMaterialShell/plugins/antigravityMonitor/get-antigravity-usage
 ```
 
-Then restart DMS and enable **Antigravity Usage** in DMS Settings (`Mod + ,` > Plugins).
+Then restart DMS and enable **Antigravity Monitor** in DMS Settings (`Mod + ,` > Plugins).
 
 ## Configuration
 
-Open DMS Settings (`Mod + ,` > Plugins > Antigravity Usage) to configure:
+Open DMS Settings (`Mod + ,` > Plugins > Antigravity Monitor) to configure:
 
 - **Refresh Interval** — how often to query `agy usage` (2–15 minutes)
 - **Show pacing** — show pace ticks on the rings and over/under pace labels

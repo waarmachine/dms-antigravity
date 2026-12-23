@@ -163,7 +163,7 @@ PluginComponent {
     }
 
     // Script path via PluginService
-    property string scriptPath: PluginService.pluginDirectory + "/antigravityUsage/get-antigravity-usage"
+    property string scriptPath: PluginService.pluginDirectory + "/antigravityMonitor/get-antigravity-usage"
 
     popoutWidth: 380
     popoutHeight: 740
@@ -599,7 +599,7 @@ PluginComponent {
 
     popoutContent: Component {
         PopoutComponent {
-            headerText: root.tr("Antigravity Usage")
+            headerText: root.tr("Antigravity Monitor")
             detailsText: {
                 var parts = [];
                 if (root.currentGroup && root.currentGroup.shortName)

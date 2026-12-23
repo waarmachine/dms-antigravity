@@ -1,8 +1,8 @@
 .pragma library
 
 var strings = {
-    "Antigravity Usage":
-        { fr: "Utilisation Antigravity", es: "Uso de Antigravity" },
+    "Antigravity Monitor":
+        { fr: "Moniteur Antigravity", es: "Monitor de Antigravity" },
     "AI Credits":
         { fr: "Crédits IA", es: "Créditos de IA" },
     "5h Rate Window":

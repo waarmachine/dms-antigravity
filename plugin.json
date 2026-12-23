@@ -1,6 +1,6 @@
 {
-  "id": "antigravityUsage",
-  "name": "Antigravity Usage",
+  "id": "antigravityMonitor",
+  "name": "Antigravity Monitor",
   "description": "Monitor your Google Antigravity model quotas, reset countdowns, pacing, AI credits, and local session activity in the taskbar",
   "version": "1.0.0",
   "author": "waarmachine",
