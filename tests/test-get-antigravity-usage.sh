@@ -126,7 +126,7 @@ assert_eq "Missing agy sets AUTH_STATE=missing" "missing" "$(get_val "$OUT4" AUT
 echo "=== Test 5: Local SQLite CLI + IDE activity ==="
 if command -v sqlite3 >/dev/null 2>&1; then
     GDIR="$TMPDIR_TEST/gemini-sql"
-    mkdir -p "$GDIR/antigravity-cli" "$GDIR/antigravity"
+    mkdir -p "$GDIR/antigravity-cli" "$GDIR/antigravity" "$GDIR/antigravity-ide" "$GDIR/antigravity-backup"
     TODAY_ISO="$(date -u +%Y-%m-%d) 12:00:00.000000+00:00"
     sqlite3 "$GDIR/antigravity-cli/conversation_summaries.db" "
         CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, step_count integer, last_modified_time datetime);
@@ -138,12 +138,21 @@ if command -v sqlite3 >/dev/null 2>&1; then
         INSERT INTO conversation_summaries VALUES ('i1', 5, '$TODAY_ISO');
         INSERT INTO conversation_summaries VALUES ('i2', 3, '2026-01-15 10:00:00.000000+00:00');
     "
+    sqlite3 "$GDIR/antigravity-ide/conversation_summaries.db" "
+        CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, step_count integer, last_modified_time datetime);
+        INSERT INTO conversation_summaries VALUES ('i1', 5, '$TODAY_ISO');
+        INSERT INTO conversation_summaries VALUES ('ide1', 10, '$TODAY_ISO');
+    "
+    sqlite3 "$GDIR/antigravity-backup/conversation_summaries.db" "
+        CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, step_count integer, last_modified_time datetime);
+        INSERT INTO conversation_summaries VALUES ('bak1', 999, '$TODAY_ISO');
+    "
     OUT5=$(ANTIGRAVITY_AGY="$STUB1" ANTIGRAVITY_GEMINI_DIR="$GDIR" ANTIGRAVITY_CACHE_FILE="$CACHE1" bash "$COLLECTOR")
     assert_eq "HAS_LOCAL_STATS is true" "true" "$(get_val "$OUT5" HAS_LOCAL_STATS)"
-    assert_eq "TODAY_SESSIONS combines CLI+IDE (3)" "3" "$(get_val "$OUT5" TODAY_SESSIONS)"
-    assert_eq "TODAY_STEPS combines CLI+IDE (25)" "25" "$(get_val "$OUT5" TODAY_STEPS)"
-    assert_eq "ALLTIME_SESSIONS is 4" "4" "$(get_val "$OUT5" ALLTIME_SESSIONS)"
-    assert_eq "ALLTIME_STEPS is 28" "28" "$(get_val "$OUT5" ALLTIME_STEPS)"
+    assert_eq "TODAY_SESSIONS deduplicates CLI+App+IDE and skips backup (4)" "4" "$(get_val "$OUT5" TODAY_SESSIONS)"
+    assert_eq "TODAY_STEPS deduplicates CLI+App+IDE and skips backup (35)" "35" "$(get_val "$OUT5" TODAY_STEPS)"
+    assert_eq "ALLTIME_SESSIONS is 5" "5" "$(get_val "$OUT5" ALLTIME_SESSIONS)"
+    assert_eq "ALLTIME_STEPS is 38" "38" "$(get_val "$OUT5" ALLTIME_STEPS)"
     assert_eq "FIRST_SESSION is 2026-01-15" "2026-01-15" "$(get_val "$OUT5" FIRST_SESSION)"
 else
     echo "  SKIP: sqlite3 not installed"
