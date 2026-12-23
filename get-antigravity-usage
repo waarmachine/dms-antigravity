@@ -1,0 +1,434 @@
+#!/usr/bin/env bash
+# get-antigravity-usage: fetch Google Antigravity model quotas, AI credits, and
+# local CLI/IDE conversation activity for the DankMaterialShell (DMS) plugin.
+#
+# Output format: KEY=VALUE lines parsed by AntigravityUsageWidget.qml.
+#
+# Environment overrides (useful for testing or custom installs):
+#   ANTIGRAVITY_AGY         Path to the `agy` binary
+#   ANTIGRAVITY_GEMINI_DIR  Root holding antigravity/ and antigravity-cli/ (default ~/.gemini)
+#   ANTIGRAVITY_CACHE_FILE  Override cache file path
+#   ANTIGRAVITY_CACHE_TTL   Cache TTL in seconds (default 90)
+#
+# Optional CLI argument:
+#   --agy-path <path>       Custom path to the `agy` binary from plugin settings
+#   --force                 Bypass fresh cache and query `agy` immediately
+
+set -euo pipefail
+
+GEMINI_DIR="${ANTIGRAVITY_GEMINI_DIR:-${HOME}/.gemini}"
+CACHE_DIR="${GEMINI_DIR}/antigravity-cli"
+USAGE_CACHE="${ANTIGRAVITY_CACHE_FILE:-${CACHE_DIR}/dms-usage-cache.json}"
+USAGE_CACHE_TTL="${ANTIGRAVITY_CACHE_TTL:-90}"
+
+CUSTOM_AGY_PATH=""
+FORCE_REFRESH=false
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --agy-path)
+            shift
+            [ "$#" -gt 0 ] && CUSTOM_AGY_PATH="$1"
+            ;;
+        --agy-path=*)
+            CUSTOM_AGY_PATH="${1#*=}"
+            ;;
+        --force)
+            FORCE_REFRESH=true
+            ;;
+    esac
+    shift || true
+done
+
+# Expand leading ~ in custom path
+case "$CUSTOM_AGY_PATH" in
+    [~]/*) CUSTOM_AGY_PATH="${HOME}/${CUSTOM_AGY_PATH#*/}" ;;
+    [~])   CUSTOM_AGY_PATH="$HOME" ;;
+esac
+
+# Resolve `agy` binary (Quickshell does not source .bashrc/.profile)
+resolve_agy() {
+    if [ -n "$CUSTOM_AGY_PATH" ]; then
+        if [ -x "$CUSTOM_AGY_PATH" ]; then
+            echo "$CUSTOM_AGY_PATH"
+            return 0
+        fi
+        return 1
+    fi
+    if [ -n "${ANTIGRAVITY_AGY:-}" ]; then
+        if [ -x "$ANTIGRAVITY_AGY" ] || command -v "$ANTIGRAVITY_AGY" >/dev/null 2>&1; then
+            echo "$ANTIGRAVITY_AGY"
+            return 0
+        fi
+        return 1
+    fi
+    local candidate
+    if command -v agy >/dev/null 2>&1; then
+        command -v agy
+        return 0
+    fi
+    for candidate in \
+        "${HOME}/.local/bin/agy" \
+        "${HOME}/.antigravity/bin/agy" \
+        "/usr/local/bin/agy" \
+        "/opt/antigravity/bin/agy"; do
+        if [ -x "$candidate" ]; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+TODAY=$(date +%Y-%m-%d)
+DOW=$(date +%u) # 1=Monday, 7=Sunday
+WEEK_START=$(date -d "$((DOW - 1)) days ago" +%Y-%m-%d)
+MONTH_START=$(date +%Y-%m-01)
+
+# Defaults
+AUTH_STATE="missing"
+REMAINING_CREDITS=-1
+GROUPS_JSON="[]"
+
+TODAY_SESSIONS=0
+TODAY_STEPS=0
+WEEK_SESSIONS=0
+WEEK_STEPS=0
+MONTH_SESSIONS=0
+MONTH_STEPS=0
+ALLTIME_SESSIONS=0
+ALLTIME_STEPS=0
+FIRST_SESSION="unknown"
+DAILY_STEPS="0,0,0,0,0,0,0"
+DAILY_SESSIONS="0,0,0,0,0,0,0"
+HAS_LOCAL_STATS="false"
+
+# --- Local activity from CLI and IDE SQLite databases ---
+collect_local_activity() {
+    command -v sqlite3 >/dev/null 2>&1 || return 0
+
+    local cli_db="${GEMINI_DIR}/antigravity-cli/conversation_summaries.db"
+    local ide_db="${GEMINI_DIR}/antigravity/conversation_summaries.db"
+    local dbs=()
+    [ -f "$cli_db" ] && dbs+=("$cli_db")
+    [ -f "$ide_db" ] && dbs+=("$ide_db")
+    [ "${#dbs[@]}" -gt 0 ] || return 0
+
+    HAS_LOCAL_STATS="true"
+
+    local day_dates=""
+    local i d
+    for i in 0 1 2 3 4 5 6; do
+        d=$(date -d "${WEEK_START} + ${i} days" +%Y-%m-%d)
+        day_dates="${day_dates:+${day_dates},}${d}"
+    done
+
+    local rows=""
+    local db db_out
+    for db in "${dbs[@]}"; do
+        db_out=$(sqlite3 -separator $'\t' "$db" "
+            SELECT date(last_modified_time, 'localtime'),
+                   count(*),
+                   coalesce(sum(step_count), 0)
+            FROM conversation_summaries
+            WHERE last_modified_time IS NOT NULL
+            GROUP BY 1;
+        " 2>/dev/null || true)
+        if [ -n "$db_out" ]; then
+            rows="${rows:+${rows}$'\n'}${db_out}"
+        fi
+    done
+
+    [ -n "$rows" ] || return 0
+
+    local parsed
+    parsed=$(printf '%s\n' "$rows" | awk -F'\t' \
+        -v today="$TODAY" \
+        -v week_start="$WEEK_START" \
+        -v month_start="$MONTH_START" \
+        -v day_dates="$day_dates" '
+        BEGIN {
+            split(day_dates, dates, ",")
+            first_date = ""
+        }
+        NF >= 3 && $1 ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ {
+            dt = $1
+            sess = $2 + 0
+            steps = $3 + 0
+            day_sess[dt] += sess
+            day_steps[dt] += steps
+            all_sess += sess
+            all_steps += steps
+            if (first_date == "" || dt < first_date) first_date = dt
+            if (dt == today) { today_sess += sess; today_steps += steps }
+            if (dt >= week_start) { week_sess += sess; week_steps += steps }
+            if (dt >= month_start) { month_sess += sess; month_steps += steps }
+        }
+        END {
+            printf "TODAY_SESSIONS=%d\n", today_sess + 0
+            printf "TODAY_STEPS=%d\n", today_steps + 0
+            printf "WEEK_SESSIONS=%d\n", week_sess + 0
+            printf "WEEK_STEPS=%d\n", week_steps + 0
+            printf "MONTH_SESSIONS=%d\n", month_sess + 0
+            printf "MONTH_STEPS=%d\n", month_steps + 0
+            printf "ALLTIME_SESSIONS=%d\n", all_sess + 0
+            printf "ALLTIME_STEPS=%d\n", all_steps + 0
+            printf "FIRST_SESSION=%s\n", (first_date != "" ? first_date : "unknown")
+            ds = ""; dse = ""
+            for (i = 1; i <= 7; i++) {
+                v_st = (dates[i] in day_steps) ? day_steps[dates[i]] : 0
+                v_se = (dates[i] in day_sess)  ? day_sess[dates[i]]  : 0
+                ds  = ds  (i > 1 ? "," : "") (v_st + 0)
+                dse = dse (i > 1 ? "," : "") (v_se + 0)
+            }
+            printf "DAILY_STEPS=%s\n", ds
+            printf "DAILY_SESSIONS=%s\n", dse
+        }')
+
+    while IFS='=' read -r k v; do
+        case "$k" in
+            TODAY_SESSIONS)   TODAY_SESSIONS="$v" ;;
+            TODAY_STEPS)      TODAY_STEPS="$v" ;;
+            WEEK_SESSIONS)    WEEK_SESSIONS="$v" ;;
+            WEEK_STEPS)       WEEK_STEPS="$v" ;;
+            MONTH_SESSIONS)   MONTH_SESSIONS="$v" ;;
+            MONTH_STEPS)      MONTH_STEPS="$v" ;;
+            ALLTIME_SESSIONS) ALLTIME_SESSIONS="$v" ;;
+            ALLTIME_STEPS)    ALLTIME_STEPS="$v" ;;
+            FIRST_SESSION)    FIRST_SESSION="$v" ;;
+            DAILY_STEPS)      DAILY_STEPS="$v" ;;
+            DAILY_SESSIONS)   DAILY_SESSIONS="$v" ;;
+        esac
+    done <<< "$parsed"
+}
+
+# --- Normalize raw `agy` usage JSON into compact widget groups JSON ---
+# Input: `.command.data` object from `agy usage --json` or `agy -p "/usage" --output-format json`
+# Output: compact JSON array of groups:
+#   [{ id, name, shortName, description,
+#      fiveHourUtil, fiveHourReset, fiveHourActive,
+#      weeklyUtil, weeklyReset, weeklyActive,
+#      buckets: [{ id, name, window, util, remaining, resetTime, active }] }]
+normalize_usage_groups() {
+    jq -c '
+        def clean_reset($rf; $rt):
+            if ($rt == null or $rt == "" or ($rt | startswith("1970-01-01"))) then ""
+            elif ($rf != null and $rf >= 1) then ""
+            else $rt end;
+
+        def short_name($n):
+            ($n // "Quota")
+            | sub("[ ]+[Mm]odels$"; "")
+            | gsub(" and "; " & ");
+
+        def slug($n):
+            ($n // "group")
+            | ascii_downcase
+            | gsub("[^a-z0-9]+"; "-")
+            | sub("^-"; "") | sub("-$"; "");
+
+        [ (.groups // [])[]
+          | (.name // "Quota") as $raw_name
+          | short_name($raw_name) as $short
+          | ([ (.buckets // [])[]
+               | select((.disabled // false) | not)
+               # Proto3 JSON omits remaining_fraction when exhausted (0% remaining)
+               | (if has("remaining_fraction") and .remaining_fraction != null then .remaining_fraction
+                  elif (.reset_time // "") != "" and ((.reset_time // "") | startswith("1970-01-01") | not) then 0
+                  else 1 end) as $rf
+               | (((1 - $rf) * 100) | if . < 0 then 0 elif . > 100 then 100 else . end) as $util
+               | (($rf * 100) | if . < 0 then 0 elif . > 100 then 100 else . end) as $rem
+               | clean_reset($rf; .reset_time) as $rt
+               | {
+                   id: (.id // (.window // "limit")),
+                   name: (.name // .window // "Limit"),
+                   window: (.window // ""),
+                   util: ($util * 10 | round / 10),
+                   remaining: ($rem * 10 | round / 10),
+                   resetTime: $rt,
+                   active: true
+                 }
+            ]) as $buckets
+          | select(($buckets | length) > 0)
+          | ($buckets | map(select(.window == "5h")) | first) as $b5
+          | ($buckets | map(select(.window == "weekly")) | first) as $bw
+          | {
+              id: slug($short),
+              name: $raw_name,
+              shortName: $short,
+              description: (.description // ""),
+              hasFiveHour: ($b5 != null),
+              fiveHourUtil: (if $b5 != null then $b5.util else 0 end),
+              fiveHourReset: (if $b5 != null then $b5.resetTime else "" end),
+              hasWeekly: ($bw != null),
+              weeklyUtil: (if $bw != null then $bw.util else 0 end),
+              weeklyReset: (if $bw != null then $bw.resetTime else "" end),
+              buckets: $buckets
+            }
+        ]
+    ' 2>/dev/null
+}
+
+# --- Query `agy` CLI (usage + credits) ---
+call_agy_usage() {
+    local agy_bin="$1"
+    local raw=""
+    # Prefer `agy usage --json` (CLI v1.5.22+), fallback to `agy -p "/usage" --output-format json`
+    if raw=$(timeout 45 "$agy_bin" usage --json 2>&1); then
+        if jq -e 'select(.status == "SUCCESS") | .command | select(.name == "usage") | .data' <<<"$raw" >/dev/null 2>&1; then
+            printf '%s' "$raw"
+            return 0
+        fi
+    fi
+    if raw=$(timeout 45 "$agy_bin" -p "/usage" --output-format json 2>&1); then
+        if jq -e 'select(.status == "SUCCESS") | .command | select(.name == "usage") | .data' <<<"$raw" >/dev/null 2>&1; then
+            printf '%s' "$raw"
+            return 0
+        fi
+    fi
+    # Return raw output on stderr-like inspection by caller for auth classification
+    printf '%s' "$raw"
+    return 1
+}
+
+call_agy_credits() {
+    local agy_bin="$1"
+    local raw=""
+    if raw=$(timeout 30 "$agy_bin" -p "/credits" --output-format json 2>/dev/null); then
+        jq -r 'select(.status == "SUCCESS") | .command | select(.name == "credits") | .data.remaining_credits // -1' <<<"$raw" 2>/dev/null || echo "-1"
+        return 0
+    fi
+    echo "-1"
+    return 1
+}
+
+load_cache() {
+    [ -f "$USAGE_CACHE" ] || return 1
+    local cached_groups cached_credits
+    cached_groups=$(jq -c '.groups // empty' "$USAGE_CACHE" 2>/dev/null | head -1) || return 1
+    [ -n "$cached_groups" ] || return 1
+    cached_credits=$(jq -r '.remaining_credits // -1' "$USAGE_CACHE" 2>/dev/null | head -1) || cached_credits="-1"
+    [[ "$cached_credits" =~ ^-?[0-9]+$ ]] || cached_credits="-1"
+    GROUPS_JSON="$cached_groups"
+    REMAINING_CREDITS="$cached_credits"
+    return 0
+}
+
+save_cache() {
+    local groups_json="$1"
+    local credits="$2"
+    mkdir -p "$(dirname "$USAGE_CACHE")" 2>/dev/null || return 0
+    local tmp="${USAGE_CACHE}.$$.tmp"
+    if jq -n \
+        --argjson groups "$groups_json" \
+        --argjson credits "$credits" \
+        '{cached_at: (now | floor), groups: $groups, remaining_credits: $credits}' > "$tmp" 2>/dev/null; then
+        mv -f "$tmp" "$USAGE_CACHE" 2>/dev/null || rm -f "$tmp"
+    else
+        rm -f "$tmp"
+    fi
+}
+
+# --- Main flow ---
+collect_local_activity
+
+# Check fresh cache first
+USE_CACHE=false
+if [ "$FORCE_REFRESH" = false ] && [ -f "$USAGE_CACHE" ]; then
+    cache_ts=$(jq -r '.cached_at // 0' "$USAGE_CACHE" 2>/dev/null | head -1)
+    [[ "$cache_ts" =~ ^[0-9]+$ ]] || cache_ts=0
+    now_ts=$(date +%s)
+    age=$(( now_ts - cache_ts ))
+    if [ "$age" -ge 0 ] && [ "$age" -lt "$USAGE_CACHE_TTL" ]; then
+        if load_cache; then
+            AUTH_STATE="ok"
+            USE_CACHE=true
+        fi
+    fi
+fi
+
+if [ "$USE_CACHE" = false ]; then
+    if AGY_BIN=$(resolve_agy); then
+        if raw_usage=$(call_agy_usage "$AGY_BIN"); then
+            usage_data=$(jq -c '.command.data' <<<"$raw_usage" 2>/dev/null || echo "{}")
+            norm=$(normalize_usage_groups <<<"$usage_data" || echo "[]")
+            if [ -n "$norm" ] && [ "$norm" != "[]" ]; then
+                GROUPS_JSON="$norm"
+                AUTH_STATE="ok"
+                REMAINING_CREDITS=$(call_agy_credits "$AGY_BIN" || echo "-1")
+                [[ "$REMAINING_CREDITS" =~ ^-?[0-9]+$ ]] || REMAINING_CREDITS="-1"
+                save_cache "$GROUPS_JSON" "$REMAINING_CREDITS"
+            else
+                # Valid response but no quota groups (e.g. Enterprise / API key mode)
+                AUTH_STATE="no_quota"
+                load_cache || true
+            fi
+        else
+            # Classify failure
+            lower_err=$(printf '%s' "$raw_usage" | tr '[:upper:]' '[:lower:]')
+            if printf '%s' "$lower_err" | grep -qE 'auth|login|sign.?in|credential|unauthorized|unauthenticated'; then
+                AUTH_STATE="not_logged_in"
+            elif printf '%s' "$lower_err" | grep -qE 'api.?key'; then
+                AUTH_STATE="no_quota"
+            else
+                AUTH_STATE="stale"
+            fi
+            load_cache || true
+        fi
+    else
+        AUTH_STATE="missing"
+        load_cache || true
+    fi
+fi
+
+# Compute top-level summary metrics (highest 5h utilization, highest weekly utilization)
+PRIMARY_GROUP=""
+FIVE_HOUR_UTIL=0
+FIVE_HOUR_RESET=""
+WEEKLY_UTIL=0
+WEEKLY_RESET=""
+
+if [ "$GROUPS_JSON" != "[]" ]; then
+    summary=$(jq -r '
+        ([ .[] | select(.hasFiveHour) ] | sort_by(-.fiveHourUtil) | first) as $top5
+        | ([ .[] | select(.hasWeekly) ] | sort_by(-.weeklyUtil) | first) as $topw
+        | ($top5 // $topw // .[0]) as $primary
+        | "PRIMARY_GROUP=\($primary.shortName // "")",
+          "FIVE_HOUR_UTIL=\(if $top5 != null then $top5.fiveHourUtil else ($primary.weeklyUtil // 0) end)",
+          "FIVE_HOUR_RESET=\(if $top5 != null then $top5.fiveHourReset else ($primary.weeklyReset // "") end)",
+          "WEEKLY_UTIL=\(if $topw != null then $topw.weeklyUtil else 0 end)",
+          "WEEKLY_RESET=\(if $topw != null then $topw.weeklyReset else "" end)"
+    ' <<<"$GROUPS_JSON" 2>/dev/null || true)
+
+    while IFS='=' read -r k v; do
+        case "$k" in
+            PRIMARY_GROUP)   PRIMARY_GROUP="$v" ;;
+            FIVE_HOUR_UTIL)  FIVE_HOUR_UTIL="$v" ;;
+            FIVE_HOUR_RESET) FIVE_HOUR_RESET="$v" ;;
+            WEEKLY_UTIL)     WEEKLY_UTIL="$v" ;;
+            WEEKLY_RESET)    WEEKLY_RESET="$v" ;;
+        esac
+    done <<< "$summary"
+fi
+
+# Emit key=value lines
+echo "AUTH_STATE=${AUTH_STATE}"
+echo "REMAINING_CREDITS=${REMAINING_CREDITS}"
+echo "PRIMARY_GROUP=${PRIMARY_GROUP}"
+echo "FIVE_HOUR_UTIL=${FIVE_HOUR_UTIL}"
+echo "FIVE_HOUR_RESET=${FIVE_HOUR_RESET}"
+echo "WEEKLY_UTIL=${WEEKLY_UTIL}"
+echo "WEEKLY_RESET=${WEEKLY_RESET}"
+echo "GROUPS_JSON=${GROUPS_JSON}"
+echo "HAS_LOCAL_STATS=${HAS_LOCAL_STATS}"
+echo "TODAY_SESSIONS=${TODAY_SESSIONS}"
+echo "TODAY_STEPS=${TODAY_STEPS}"
+echo "WEEK_SESSIONS=${WEEK_SESSIONS}"
+echo "WEEK_STEPS=${WEEK_STEPS}"
+echo "MONTH_SESSIONS=${MONTH_SESSIONS}"
+echo "MONTH_STEPS=${MONTH_STEPS}"
+echo "ALLTIME_SESSIONS=${ALLTIME_SESSIONS}"
+echo "ALLTIME_STEPS=${ALLTIME_STEPS}"
+echo "FIRST_SESSION=${FIRST_SESSION}"
+echo "DAILY_STEPS=${DAILY_STEPS}"
+echo "DAILY_SESSIONS=${DAILY_SESSIONS}"

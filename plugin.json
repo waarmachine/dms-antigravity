@@ -1,0 +1,21 @@
+{
+  "id": "antigravityUsage",
+  "name": "Antigravity Usage",
+  "description": "Monitor your Google Antigravity model quotas, reset countdowns, pacing, AI credits, and local session activity in the taskbar",
+  "version": "1.0.0",
+  "author": "waarmachine",
+  "icon": "monitoring",
+  "type": "widget",
+  "capabilities": [
+    "dankbar-widget"
+  ],
+  "component": "./AntigravityUsageWidget.qml",
+  "settings": "./AntigravityUsageSettings.qml",
+  "requires": [
+    "jq"
+  ],
+  "permissions": [
+    "settings_read",
+    "settings_write"
+  ]
+}
