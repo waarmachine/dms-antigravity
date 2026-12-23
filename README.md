@@ -4,10 +4,12 @@ A [DMS (Dank Material Shell)](https://github.com/AvengeMedia/DankMaterialShell) 
 
 Modeled after [dms-claudecode](https://github.com/titeya/dms-claudecode).
 
+![Antigravity Usage screenshot](./screenshot.png)
+
 ## Features
 
 - **Taskbar pill** (horizontal and vertical) with circular progress ring showing 5-hour quota utilization (or remaining %) and over-pace indicator (`↑`)
-- **Dynamic model groups** — automatically discovers every quota group returned by `agy usage --json` (e.g. `Gemini`, `Claude & GPT`, `Gemini 4 Argon`) with quick-switch tabs and an at-a-glance overview card
+- **Dynamic model groups** — automatically discovers every quota group returned by `agy usage --json` (e.g. `Gemini`, `Claude & GPT`, `Gemini 4 Argon`) with quick-switch tabs
 - **5-hour and weekly rate windows** with circular progress rings, live reset countdowns, and linear burn-rate pacing indicators (e.g. `"6% over pace"`, `"25% under pace"`, `"On pace"`)
 - **AI Credits** balance displayed in the popout header when available
 - **Local CLI & IDE activity tracking** (optional, via `sqlite3`) — combines `~/.gemini/antigravity-cli/conversation_summaries.db` and `~/.gemini/antigravity/conversation_summaries.db` for:
