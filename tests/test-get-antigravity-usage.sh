@@ -154,6 +154,32 @@ if command -v sqlite3 >/dev/null 2>&1; then
     assert_eq "ALLTIME_SESSIONS is 5" "5" "$(get_val "$OUT5" ALLTIME_SESSIONS)"
     assert_eq "ALLTIME_STEPS is 38" "38" "$(get_val "$OUT5" ALLTIME_STEPS)"
     assert_eq "FIRST_SESSION is 2026-01-15" "2026-01-15" "$(get_val "$OUT5" FIRST_SESSION)"
+
+    # Alternate timestamp formats + per-conversation DB fallback
+    GDIR2="$TMPDIR_TEST/gemini2"
+    mkdir -p "$GDIR2/antigravity-cli/conversations"
+    NOW_S=$(date +%s)
+    GO_TS="$(date -u +'%Y-%m-%d %H:%M:%S').123456789 +0000 UTC"
+    sqlite3 "$GDIR2/antigravity-cli/conversation_summaries.db" "
+        CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, step_count integer, last_modified_time, last_user_input_time);
+        INSERT INTO conversation_summaries VALUES ('go1', 1, '$GO_TS', NULL);
+        INSERT INTO conversation_summaries VALUES ('sec1', 2, $NOW_S, NULL);
+        INSERT INTO conversation_summaries VALUES ('ms1', 3, $((NOW_S * 1000)), NULL);
+        INSERT INTO conversation_summaries VALUES ('txt1', 4, '$NOW_S', NULL);
+        INSERT INTO conversation_summaries VALUES ('ui1', 5, '2026-01-15 10:00:00', '$TODAY_ISO');
+    "
+    touch "$GDIR2/antigravity-cli/conversations/go1.db" "$GDIR2/antigravity-cli/conversations/newconv.db"
+    OUT6=$(ANTIGRAVITY_AGY="$STUB1" ANTIGRAVITY_GEMINI_DIR="$GDIR2" ANTIGRAVITY_CACHE_FILE="$CACHE1" bash "$COLLECTOR")
+    assert_eq "Alt formats + conv files: TODAY_SESSIONS (6)" "6" "$(get_val "$OUT6" TODAY_SESSIONS)"
+    assert_eq "Alt formats + conv files: TODAY_STEPS (15)" "15" "$(get_val "$OUT6" TODAY_STEPS)"
+
+    # Only per-conversation DBs present (no summaries index)
+    GDIR3="$TMPDIR_TEST/gemini3"
+    mkdir -p "$GDIR3/antigravity-cli/conversations"
+    touch "$GDIR3/antigravity-cli/conversations/a.db" "$GDIR3/antigravity-cli/conversations/b.db"
+    OUT7=$(ANTIGRAVITY_AGY="$STUB1" ANTIGRAVITY_GEMINI_DIR="$GDIR3" ANTIGRAVITY_CACHE_FILE="$CACHE1" bash "$COLLECTOR")
+    assert_eq "Conv-files only: HAS_LOCAL_STATS" "true" "$(get_val "$OUT7" HAS_LOCAL_STATS)"
+    assert_eq "Conv-files only: TODAY_SESSIONS (2)" "2" "$(get_val "$OUT7" TODAY_SESSIONS)"
 else
     echo "  SKIP: sqlite3 not installed"
 fi

@@ -104,6 +104,33 @@ DAILY_SESSIONS="0,0,0,0,0,0,0"
 HAS_LOCAL_STATS="false"
 
 # --- Local activity from CLI and IDE SQLite databases ---
+
+# Emit a SQL expression converting column $1 to a local YYYY-MM-DD date.
+# Handles unix seconds/millis (int, real or numeric text), ISO-8601/RFC3339,
+# and Go time.String() ("2006-01-02 15:04:05.999 +0000 UTC").
+sql_local_date() {
+    local c="$1"
+    local num="CAST(${c} AS REAL)"
+    cat <<EOF
+(CASE
+    WHEN ${c} IS NULL THEN NULL
+    WHEN typeof(${c}) IN ('integer','real')
+         OR (typeof(${c}) = 'text' AND trim(${c}) <> '' AND trim(${c}) NOT GLOB '*[^0-9.]*') THEN
+        CASE
+            WHEN ${num} > 1e17 THEN date(${num} / 1e9, 'unixepoch', 'localtime')
+            WHEN ${num} > 1e14 THEN date(${num} / 1e6, 'unixepoch', 'localtime')
+            WHEN ${num} > 1e11 THEN date(${num} / 1e3, 'unixepoch', 'localtime')
+            WHEN ${num} > 1e8  THEN date(${num}, 'unixepoch', 'localtime')
+        END
+    WHEN typeof(${c}) = 'text' THEN
+        coalesce(
+            date(${c}, 'localtime'),
+            date(substr(replace(${c}, 'T', ' '), 1, 19), 'localtime')
+        )
+END)
+EOF
+}
+
 collect_local_activity() {
     command -v sqlite3 >/dev/null 2>&1 || return 0
 
@@ -112,9 +139,6 @@ collect_local_activity() {
     while IFS= read -r -d '' candidate; do
         dbs+=("$candidate")
     done < <(find "$GEMINI_DIR" -maxdepth 2 -name "conversation_summaries.db" -type f ! -path "*backup*" -print0 2>/dev/null)
-    [ "${#dbs[@]}" -gt 0 ] || return 0
-
-    HAS_LOCAL_STATS="true"
 
     local day_dates=""
     local i d
@@ -124,19 +148,48 @@ collect_local_activity() {
     done
 
     local rows=""
-    local db db_out
+    local db db_out cols col expr date_exprs steps_expr
     for db in "${dbs[@]}"; do
+        # Only reference columns that actually exist in this DB's schema
+        cols=$(sqlite3 -cmd ".timeout 2000" "$db" \
+            "SELECT name FROM pragma_table_info('conversation_summaries');" 2>/dev/null || true)
+        printf '%s\n' "$cols" | grep -qx "conversation_id" || continue
+
+        date_exprs=""
+        for col in last_modified_time last_user_input_time created_time create_time updated_time; do
+            printf '%s\n' "$cols" | grep -qx "$col" || continue
+            expr=$(sql_local_date "$col")
+            date_exprs="${date_exprs:+${date_exprs}, }coalesce(${expr}, '0000-00-00')"
+        done
+        [ -n "$date_exprs" ] || continue
+        # Scalar max() returns NULL if any arg is NULL, hence the coalesce sentinel
+        date_exprs="nullif(max(${date_exprs}, '0000-00-00'), '0000-00-00')"
+        steps_expr="0"
+        printf '%s\n' "$cols" | grep -qx "step_count" && steps_expr="coalesce(step_count, 0)"
+
         db_out=$(sqlite3 -cmd ".timeout 2000" -separator $'\t' "$db" "
-            SELECT conversation_id,
-                   date(last_modified_time, 'localtime'),
-                   coalesce(step_count, 0)
-            FROM conversation_summaries
-            WHERE last_modified_time IS NOT NULL;
+            SELECT conversation_id, d, s FROM (
+                SELECT conversation_id,
+                       ${date_exprs} AS d,
+                       ${steps_expr} AS s
+                FROM conversation_summaries
+            ) WHERE d IS NOT NULL;
         " 2>/dev/null || true)
         if [ -n "$db_out" ]; then
+            HAS_LOCAL_STATS="true"
             rows="${rows:+${rows}$'\n'}${db_out}"
         fi
     done
+
+    # Fallback / supplement: per-conversation DB files. Their mtime reflects the
+    # last activity even when the summaries index lags behind.
+    local conv_out
+    conv_out=$(find "$GEMINI_DIR" -maxdepth 3 -path "*/conversations/*.db" -type f \
+        ! -path "*backup*" -printf '%f\t%TY-%Tm-%Td\t0\n' 2>/dev/null | sed 's/\.db\t/\t/' || true)
+    if [ -n "$conv_out" ]; then
+        HAS_LOCAL_STATS="true"
+        rows="${rows:+${rows}$'\n'}${conv_out}"
+    fi
 
     [ -n "$rows" ] || return 0
 
@@ -150,7 +203,7 @@ collect_local_activity() {
             split(day_dates, dates, ",")
             first_date = ""
         }
-        NF >= 3 && $2 ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ {
+        NF >= 3 && $2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ {
             cid = ($1 != "" ? $1 : "row:" NR)
             dt = $2
             steps = $3 + 0
