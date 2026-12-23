@@ -4,7 +4,6 @@ A [DMS (Dank Material Shell)](https://github.com/AvengeMedia/DankMaterialShell) 
 
 Modeled after [dms-claudecode](https://github.com/titeya/dms-claudecode).
 
-![Antigravity Monitor screenshot](./screenshot.png)
 
 ## Features
 
